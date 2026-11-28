@@ -1,3 +1,5 @@
+############################## EVERYTHING ELSE ##############################
+
 # one side's memory between calls 
 class Memory:
     def __init__(self, centre):
@@ -32,3 +34,13 @@ def predict(pos, speed, x, size, table_size):
     frames = (x - pos[0]) / speed[0]
     y, sign = fold(pos[1] + speed[1] * frames, size, table_size)
     return frames, (x, y), (speed[0], speed[1] * sign)
+
+############################## DECISION MAKING ##############################
+
+# return move that moves top of paddle towards target
+def move_toward(paddle_top, target):
+    if target < paddle_top - 0.5:
+        return "up"
+    if target > paddle_top + 0.5:
+        return "down"
+    return None
