@@ -14,11 +14,11 @@ class Memory:
     # will return None if there is no last frame
     def velocity(self, pos, serve_pos):
         if self.prev_pos is None or pos == serve_pos:
-            self.prev_pos = pos
+            self.prev_pos, self.prev_disp, self.served = pos, None, pos == serve_pos
             return None
         speed = (pos[0] - self.prev_pos[0], pos[1] - self.prev_pos[1])
         past, served = self.prev_disp, self.served
-        self.prev_posm, self.prev_disp, self.served = pos, speed, False
+        self.prev_pos, self.prev_disp, self.served = pos, speed, False
         # basically if the past displacement is not equal to the current velocity then the ball hit something and its current velocity is untrustworthy
         # HOWVER we know the velocity is trustworthy immediately after a serve 
         if served or (past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6):
@@ -35,7 +35,7 @@ def fold(y, size, table_size):
     r = (y + 1) % (2 * L)
     bounces = abs(int(math.floor((y+1) / L)))
     if r <= L:
-        return r, 1, bounces
+        return r - 1, 1, bounces
     return 2 * L - r, -1, bounces
 
 # return (frames, pos, speed) when the ball's left edge reaches x
@@ -111,15 +111,15 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
         memory.target = centre
     if speed is not None:
         if side == 'L':
-            face, opp_face = paddle_frect.pos[0] + paddle_frect.size[0], paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
+            face, opp_face = paddle_frect.pos[0] + paddle_frect.size[0], other_paddle_frect.pos[0] - ball_frect.size[0]
         else:
-            face, opp_face = paddle_frect.pos[0] - ball_frect.size[0], paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
+            face, opp_face = paddle_frect.pos[0] - ball_frect.size[0], other_paddle_frect.pos[0] + other_paddle_frect.size[0]
         back = paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
         memory.target = centre
-        # the paddle can still hit the ball using its back side
+        # last chance to hit it (from back)
         for x in (face, back):
             arrival = predict(ball_frect.pos, speed, x, ball_frect.size, table_size)
-            # can't reach ball
+            # ball moving away from you
             if arrival is None:
                 break
             # next level: go to arrival (predicted arrival position)
