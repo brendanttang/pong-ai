@@ -6,8 +6,8 @@ class Memory:
 
     # return ball's velocity 
     # will return None if there is no last frame
-    def velocity(self, pos):
-        if self.prev_pos is None:
+    def velocity(self, pos, serve_pos):
+        if self.prev_pos is None or pos == serve_pos:
             self.prev_pos = pos
             return None
         speed = (pos[0] - self.prev_pos[0], pos[1] - self.prev_pos[1])
