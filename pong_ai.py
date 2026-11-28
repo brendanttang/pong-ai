@@ -50,6 +50,11 @@ def predict(pos, speed, x, size, table_size):
     n = max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
     return frames + bounces / n, (x, y), (speed[0], speed[1] * sign)
 
+# return the lowest and highest (DISCRETE) paddle top reachable in moves moves 
+def paddle_range(paddle_top, moves, paddle_size, table_size):
+    paddle_top = int(round(paddle_top))
+    return max(0, paddle_top - moves), min(int(table_size[1] - paddle_size[1]), paddle_top + moves)
+
 ############################## DECISION MAKING ##############################
 
 # return move that moves top of paddle towards target
@@ -73,15 +78,25 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     if ball_frect.pos == serve:
         memory.target = centre
     if speed is not None:
-        face = paddle_frect.pos[0] + paddle_frect.size[0] if side == 'L' else paddle_frect.pos[0] - ball_frect.size[0]
-        arrival = predict(ball_frect.pos, speed, face, ball_frect.size, table_size)
+        reach = (paddle_frect.size[1] + paddle_frect.size[1]) / 2
+        if side == 'L':
+            face, back = paddle_frect.pos[0] + paddle_frect.size[0], paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
+        else:
+            face, back = paddle_frect.pos[0] - ball_frect.size[0], paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
         memory.target = centre
-        # next level: go to arrival (predicted arrival position)
-        if arrival is not None:
+        # basically the paddle can still hit the ball using its back side
+        for x in (face, back):
+            arrival = predict(ball_frect.pos, speed, x, ball_frect.size, table_size)
+            # can't reach ball
+            if arrival is None:
+                break
+            # next level: go to arrival (predicted arrival position)
             frames, pos, s = arrival
-            top = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2 # top of paddle that puts its centre level with the ball's centre
-            top = min(max(top, 0), table_size[1] - paddle_frect.size[1]) # top of paddle must be within walls
+            lo, hi = paddle_range(paddle_frect.pos[1], int(math.ceil(frames - 1e-9)), paddle_frect.size, table_size) # reachable range of paddle
+            c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2 # paddle top that puts paddle's centre at same y level as ball's centre
+            nearest = min(max(round(c), lo), hi) # bounded by reachable range
             # only go if you can reach in time
-            if abs(top - paddle_frect.pos[1]) - frames < (paddle_frect.size[1] + ball_frect.size[1]) / 2: 
-                memory.target = top
+            if abs(nearest - c) < reach: 
+                memory.target = nearest
+                break
     return move_toward(paddle_frect.pos[1], memory.target)
