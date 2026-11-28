@@ -1,5 +1,7 @@
 ############################## EVERYTHING ELSE ##############################
 
+import math
+
 # one side's memory between calls 
 class Memory:
     def __init__(self, centre):
@@ -29,11 +31,12 @@ memories = {}
 # return ball's location (top edge), given ANY location 
 # also returns -1 if the walls have flipped the vertical speed
 def fold(y, size, table_size):
-    L = table_size[1] - size[1]
-    r = y % (2 * L)
+    L = table_size[1] - size[1] + 2
+    r = (y + 1) % (2 * L)
+    bounces = abs(int(math.floor((y+1) / L)))
     if r <= L:
-        return r, 1
-    return 2 * L - r, -1
+        return r, 1, bounces
+    return 2 * L - r, -1, bounces
 
 # return (frames, pos, speed) when the ball's left edge reaches x
 # frames is just time, but we specify the unit (a frame)
@@ -42,8 +45,10 @@ def predict(pos, speed, x, size, table_size):
     if speed[0] == 0 or (x - pos[0]) * speed[0] < 0:
         return None
     frames = (x - pos[0]) / speed[0]
-    y, sign = fold(pos[1] + speed[1] * frames, size, table_size)
-    return frames, (x, y), (speed[0], speed[1] * sign)
+    y, sign, bounces = fold(pos[1] + speed[1] * frames, size, table_size)
+    # fixes time estimate when colliding with walls
+    n = max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
+    return frames + bounces / n, (x, y), (speed[0], speed[1] * sign)
 
 ############################## DECISION MAKING ##############################
 
