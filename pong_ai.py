@@ -16,6 +16,9 @@ class Memory:
         self.prev_pos = pos
         return speed
 
+# memories
+memories = {}
+
 # return ball's location (top edge), given ANY location 
 # also returns -1 if the walls have flipped the vertical speed
 def fold(y, size, table_size):
@@ -44,3 +47,29 @@ def move_toward(paddle_top, target):
     if target > paddle_top + 0.5:
         return "down"
     return None
+
+# choose a move! 
+def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
+    # very important values to know
+    side = 'L' if paddle_frect.pos[0] < table_size[0] / 2 else 'R'
+    serve = (table_size[0] / 2 - ball_frect.size[0] / 2, table_size[1] / 2 - ball_frect.size[1] / 2)
+    centre = table_size[1] / 2 - paddle_frect.size[1] / 2
+    memory = memories.setdefault(side, Memory(centre))
+    speed = memory.velocity(ball_frect.pos, serve)
+    # here we sort of have a priority system
+    # lowest level is go to centre
+    if ball_frect.pos == serve:
+        memory.target = centre
+    if speed is not None:
+        face = paddle_frect.pos[0] + paddle_frect.size[0] if side == 'L' else paddle_frect.pos[0] - ball_frect.size[0]
+        arrival = predict(ball_frect.pos, speed, face, ball_frect.size, table_size)
+        memory.target = centre
+        # next level: go to arrival (predicted arrival position)
+        if arrival is not None:
+            frames, pos, s = arrival
+            top = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2 # top of paddle that puts its centre level with the ball's centre
+            top = min(max(top, 0), table_size[1] - paddle_frect.size[1]) # top of paddle must be within walls
+            # only go if you can reach in time
+            if abs(top - paddle_frect.pos[1]) - frames < (paddle_frect.size[1] + ball_frect.size[1]) / 2: 
+                memory.target = top
+    return move_toward(paddle_frect.pos[1], memory.target)
