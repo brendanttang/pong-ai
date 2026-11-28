@@ -6,6 +6,7 @@ class Memory:
         self.prev_pos = None
         self.prev_disp = None
         self.target = centre
+        self.served = False
 
     # return ball's velocity 
     # will return None if there is no last frame
@@ -14,10 +15,11 @@ class Memory:
             self.prev_pos = pos
             return None
         speed = (pos[0] - self.prev_pos[0], pos[1] - self.prev_pos[1])
-        past = self.prev_disp
-        self.prev_posm, self.prev_disp = pos, speed
+        past, served = self.prev_disp, self.served
+        self.prev_posm, self.prev_disp, self.served = pos, speed, False
         # basically if the past displacement is not equal to the current velocity then the ball hit something and its current velocity is untrustworthy
-        if past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6:
+        # HOWVER we know the velocity is trustworthy immediately after a serve 
+        if served or (past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6):
             return speed
         return None
 
