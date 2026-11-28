@@ -75,6 +75,17 @@ def hit_range(paddle_top, moves, ball_y, paddle_size, size, table_size):
         return None
     return lo, hi
 
+# return a list [(top, (vx, vy)), ...] for every top in range (lo, hi)
+def shots(ball_y, speed, lo, hi, facing, paddle_size, size):
+    out = []
+    s = 1.2 * math.sqrt(speed[0] ** 2 + speed[1] ** 2)
+    sigma = 1 if facing == 1 else -1
+    for top in range(lo, hi + 1):
+        d = ball_y + size[1] / 2 - (top + paddle_size[1] / 2)
+        angle = max(-1.0, min(1.0, d / 35)) * math.pi / 4
+        out.append((top, (sigma * s * math.cos(angle), s * math.sin(angle))))
+    return out
+
 ############################## DECISION MAKING ##############################
 
 # return move that moves top of paddle towards target
