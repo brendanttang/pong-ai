@@ -1,4 +1,4 @@
-############################## EVERYTHING ELSE ##############################
+############################## GROUNDWORK ##############################
 
 import math
 
@@ -54,6 +54,15 @@ def predict(pos, speed, x, size, table_size):
 def paddle_range(paddle_top, moves, paddle_size, table_size):
     paddle_top = int(round(paddle_top))
     return max(0, paddle_top - moves), min(int(table_size[1] - paddle_size[1]), paddle_top + moves)
+
+############################## ATTACK ##############################
+
+# return how far a ball passes outside a paddle's reach in moves moves
+# will return a negative number if it can reach (no way thats crazy)
+def reach_gap(paddle_top, moves, ball_y, paddle_size, size, table_size):
+    lo, hi = paddle_range(paddle_top, moves, paddle_size, table_size)
+    c = ball_y + size[1] / 2 - paddle_size[1] / 2
+    return abs(c - min(max(c, lo), hi)) - (paddle_size[1] + size[1]) / 2
 
 ############################## DECISION MAKING ##############################
 
