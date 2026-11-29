@@ -152,7 +152,7 @@ def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table
     reach = (my_size[1] + size[1]) / 2 - 0.5
     for moves, olo, ohi, opos, ospeed, end in options:
         late = moves - options[0][0]
-        for top, reply in shots(opos[1], ospeed, top, top, opp_facing, opp_size, size, end):
+        for top, reply in shots(opos[1], ospeed, olo, ohi, opp_facing, opp_size, size, end):
             back = predict(opos, reply, my_face, size, table_size) # again predict location when it reaches the paddle
             if back is None:
                 continue
@@ -230,13 +230,13 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 key = (1, min(slack, 15), gap) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
                     best = (key, top)
-                if best is not None:
-                    if span[0] + 4 <= span[1]:
-                        memory.target = min(max(centre, span[0] + 2), span[1] - 2)
-                    else:
-                        memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
+            if best is not None:
+                memory.target = best[1]
         else:
             span = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
             if span is not None:
-                memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
+                if span[0] + 4 <= span[1]:
+                    memory.target = min(max(centre, span[0] + 2), span[1] - 2)
+                else:
+                    memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
     return move_toward(paddle_frect.pos[1], memory.target)
