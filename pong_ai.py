@@ -38,6 +38,11 @@ def fold(y, size, table_size):
         return r - 1, 1, bounces
     return 2 * L - r, -1, bounces
 
+# return position and speed of the ball after t frames
+def position_at(pos, speed, t, size, table_size):
+    y, sign, bounces = fold(pos[1] + speed[1]*t, size, table_size)
+    return (pos[0] + speed[0]*t, y), (speed[0], speed[1]*sign)
+
 # return (frames, pos, speed) when the ball's left edge reaches x
 # frames is just time, but we specify the unit (a frame)
 # will return None if it is moving away from 
@@ -88,7 +93,7 @@ def bounce(speed, d, facing, same_paddle = False):
     direction = 1 if facing == 1 else -1 # sign of x direction ball will bounce to
     dtheta = math.pi / 140 * max(-35, min(35, d)) # angle change after rebound
     vx = direction * (abs(speed[0]) * math.cos(dtheta) - speed[1] * math.sin(dtheta))
-    cy = abs(speed[0]) * math.sin(dtheta) + speed[1] * math.cos(dtheta)
+    vy = abs(speed[0]) * math.sin(dtheta) + speed[1] * math.cos(dtheta)
     if direction * vx < 1:
         vy = math.copysign(math.sqrt(vx ** 2 + vy ** 2 - 1), vy)
         vx = direction
