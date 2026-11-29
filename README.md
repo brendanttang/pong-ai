@@ -37,7 +37,7 @@ Run a game between any two bots:
 
 ```bash
 cd testing
-python3 game.py <bot-1> <bot-2>
+python3 game.py bot-1 bot-2
 ```
 
 You must enter the version tags of the bots only. For example, `V1_0` loads `pong_ai_V1_0.py`.
