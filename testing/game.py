@@ -377,24 +377,35 @@ def init_game():
 
     paddles = [Paddle((20, table_size[1]/2), paddle_size, paddle_speed, max_angle,  1, timeout),
                Paddle((table_size[0]-20, table_size[1]/2), paddle_size, paddle_speed, max_angle, 0, timeout)]
-    ball = Ball(table_size, ball_size, paddle_bounce, wall_bounce, dust_error, init_speed_mag)
-
-
 
     import importlib # thanks cs50!
 
-    if len(sys.argv) != 3:
-        sys.exit("Usage: python3 game.py <left_bot> <right_bot>")
+    if len(sys.argv) not in (3, 4):
+        sys.exit("Usage: python3 game.py <left_bot> <right_bot> [dust_error]")
+    if len(sys.argv) == 4:
+        try: 
+            dust_error = float(sys.argv[3])
+        except ValueError:
+            sys.exit("dust_error must be a number")
+    if not 0 <= dust_error <= 0.5:
+        sys.exit("dust_error must be between 0 and 0.5")
+
+    ball = Ball(table_size, ball_size, paddle_bounce, wall_bounce, dust_error, init_speed_mag)
 
     bots = []
-    for name in sys.argv[1:]:
-        name = name[:-3] if name.endswith(".py") else name
+    for name in sys.argv[1:3]:
+        if name.endswith(".py"):
+            name = name[:-3]
+        if name.startswith("pong_ai_"):
+            module_name = name
+        else:
+            module_name = "pong_ai_" + name
         try:
-            module = importlib.import_module(name)
+            module = importlib.import_module(module_name)
         except ImportError:
-            sys.exit("Could not find bot: " + name)
+            sys.exit("Could not find bot: " + module_name)
         if not callable(getattr(module, "pong_ai", None)):
-            sys.exit("Not a bot (no pong_ai function): " + name)
+            sys.exit("Not a bot (no pong_ai function): " + module_name)
         # this is the part where you find the error i haven't accounted for and break it
         bots.append(module.pong_ai)
 
