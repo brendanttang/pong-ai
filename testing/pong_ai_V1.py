@@ -1,0 +1,185 @@
+############################## GROUNDWORK ##############################
+
+import math
+
+# one side's memory between calls 
+class Memory:
+    def __init__(self, centre):
+        self.prev_pos = None
+        self.prev_disp = None
+        self.target = centre
+        self.served = False
+
+    # return ball's velocity 
+    # will return None if there is no last frame
+    def velocity(self, pos, serve_pos):
+        if self.prev_pos is None or pos == serve_pos:
+            self.prev_pos, self.prev_disp, self.served = pos, None, pos == serve_pos
+            return None
+        speed = (pos[0] - self.prev_pos[0], pos[1] - self.prev_pos[1])
+        past, served = self.prev_disp, self.served
+        self.prev_pos, self.prev_disp, self.served = pos, speed, False
+        # basically if the past displacement is not equal to the current velocity then the ball hit something and its current velocity is untrustworthy
+        # HOWVER we know the velocity is trustworthy immediately after a serve 
+        if served or (past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6):
+            return speed
+        return None
+
+# memories
+memories = {}
+
+# return ball's location (top edge), given ANY location 
+# also returns -1 if the walls have flipped the vertical speed
+def fold(y, size, table_size):
+    L = table_size[1] - size[1] + 2
+    r = (y + 1) % (2 * L)
+    bounces = abs(int(math.floor((y+1) / L)))
+    if r <= L:
+        return r - 1, 1, bounces
+    return 2 * L - r - 1, -1, bounces
+
+# return position and speed of the ball after t frames
+def position_at(pos, speed, t, size, table_size):
+    y, sign, bounces = fold(pos[1] + speed[1]*t, size, table_size)
+    return (pos[0] + speed[0]*t, y), (speed[0], speed[1]*sign)
+
+# return (frames, pos, speed) when the ball's left edge reaches x
+# frames is just time, but we specify the unit (a frame)
+# will return None if it is moving away from 
+def predict(pos, speed, x, size, table_size):
+    if speed[0] == 0 or (x - pos[0]) * speed[0] < 0:
+        return None
+    frames = (x - pos[0]) / speed[0]
+    y, sign, bounces = fold(pos[1] + speed[1] * frames, size, table_size)
+    # fixes time estimate when colliding with walls
+    n = max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
+    return frames + bounces / n, (x, y), (speed[0], speed[1] * sign)
+
+# return the lowest and highest (DISCRETE) paddle top reachable in moves moves 
+def paddle_range(paddle_top, moves, paddle_size, table_size):
+    paddle_top = int(round(paddle_top))
+    return max(0, paddle_top - moves), min(int(table_size[1] - paddle_size[1]), paddle_top + moves)
+
+############################## ATTACK ##############################
+
+# return how far a ball passes outside a paddle's reach in moves moves
+# will return a negative number if it can reach (no way thats crazy)
+def reach_gap(paddle_top, moves, ball_y, paddle_size, size, table_size):
+    lo, hi = paddle_range(paddle_top, moves, paddle_size, table_size)
+    c = ball_y + size[1] / 2 - paddle_size[1] / 2
+    return abs(c - min(max(c, lo), hi)) - (paddle_size[1] + size[1]) / 2
+
+# return the range of discrete paddle tops that can reach a ball
+# will return None if it cannot reach (no way thats crazy 2.0)
+def hit_range(paddle_top, moves, ball_y, paddle_size, size, table_size):
+    lo, hi = paddle_range(paddle_top, moves, paddle_size, table_size)
+    c = ball_y + size[1] / 2 - paddle_size[1] / 2
+    reach = (paddle_size[1] + size[1]) / 2 - 0.5
+    lo, hi = max(lo, int(math.floor(c - reach)) + 1), min(hi, int(math.ceil(c + reach)) - 1)
+    if lo > hi:
+        return None
+    return lo, hi
+
+# return a list [(top, (vx, vy)), ...] for every top in range (lo, hi)
+def shots(ball_y, speed, lo, hi, facing, paddle_size, size, side = None):
+    out = []
+    for top in range(lo, hi + 1):
+        d = ball_y + size[1] / 2 - (top + paddle_size[1] / 2) if side is None else side * 35
+        out.append((top, bounce(speed, d, facing)))
+    return out
+
+# return ball's speed (vx, vy) after hit by a paddle with offset d
+def bounce(speed, d, facing, same_paddle = False):
+    direction = 1 if facing == 1 else -1 # sign of x direction ball will bounce to
+    dtheta = math.pi / 140 * max(-35, min(35, d)) # angle change after rebound
+    vx = direction * (abs(speed[0]) * math.cos(dtheta) - speed[1] * math.sin(dtheta))
+    vy = abs(speed[0]) * math.sin(dtheta) + speed[1] * math.cos(dtheta)
+    if direction * vx < 1:
+        vy = math.copysign(math.sqrt(vx ** 2 + vy ** 2 - 1), vy)
+        vx = direction
+    k = 1.0 if same_paddle else 1.2 # ball speeds up when hitting paddle
+    return vx * k, vy * k
+
+# return all ways the paddle can hit the ball while it is in the "hit strip"
+def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size):
+    arrival = predict(ball_pos, speed, face, size, table_size) 
+    end = predict(ball_pos, speed, back, size, table_size) 
+    # ball is moving away
+    if arrival is None or end is None:
+        return []
+    frames, pos, s = arrival
+    first = int(math.ceil(frames - 1e-9)) # moves until "first chance" frame
+    out = []
+    seen = None
+    hits = hit_range(paddle_top, first, pos[1], paddle_size, size, table_size)
+    if hits is not None:
+        out.append((first, hits[0], hits[1], pos, s, None)) # None = face hit
+        seen = hits # already seen this hit, saves search time
+    # all non first-hit frames
+    for moves in range(first + 1, int(math.floor(end[0])) + 2):
+        p, sp = position_at(ball_pos, speed, moves - 1, size, table_size)
+        hits = hit_range(paddle_top, moves, p[1], paddle_size, size, table_size)
+        if hits is None:
+            continue
+        if seen is None:
+            out.append((moves, hits[0], hits[1], p, sp, None))
+            seen = hits
+            continue
+        if hits[0] < seen[0]:
+            out.append((moves, hits[0], seen[0] - 1, p, sp, 1))
+        if hits[1] > seen[1]:
+            out.append((moves, seen[1] + 1, hits[1], p, sp, -1))
+        seen = (min(hits[0], seen[0]), max(hits[1], seen[1]))
+    return out
+
+############################## DECISION MAKING ##############################
+
+# return move that moves top of paddle towards target
+def move_toward(paddle_top, target):
+    if target < paddle_top - 0.5:
+        return "up"
+    if target > paddle_top + 0.5:
+        return "down"
+    return None
+
+# choose a move! 
+def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
+    # very important values to know
+    side = 'L' if paddle_frect.pos[0] < table_size[0] / 2 else 'R'
+    facing = 1 if side == 'L' else 0
+    lag = 0 if side == 'L' else 1
+    serve = (table_size[0] / 2 - ball_frect.size[0] / 2, table_size[1] / 2 - ball_frect.size[1] / 2)
+    centre = table_size[1] / 2 - paddle_frect.size[1] / 2
+    memory = memories.setdefault(side, Memory(centre))
+    speed = memory.velocity(ball_frect.pos, serve)
+    # here we sort of have a priority system
+    # lowest level is go to centre
+    if ball_frect.pos == serve:
+        memory.target = centre
+    if speed is not None:
+        if side == 'L':
+            face, opp_face = paddle_frect.pos[0] + paddle_frect.size[0], other_paddle_frect.pos[0] - ball_frect.size[0]
+        else:
+            face, opp_face = paddle_frect.pos[0] - ball_frect.size[0], other_paddle_frect.pos[0] + other_paddle_frect.size[0]
+        back = paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
+        memory.target = centre
+        options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size) # all ways to hit the ball
+        if options:
+            moves, lo, hi, pos, s, end = options[0]
+            c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
+            memory.target = min(max(round(c), lo), hi) # next level is hit at centre
+        best = None
+        for moves, lo, hi, pos, s, end in options:
+            for top, out in shots(pos[1], s, lo, hi, facing, paddle_frect.size, ball_frect.size, end):
+                there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
+                # again this should never happen (future proofing)
+                if there is None:
+                    # print("there is something very very wrong... (1)")
+                    continue
+                gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size) # how far outside opponent's reach the ball lands
+                if best is None or gap > best[0]:
+                    best = (gap, top)
+        # winning shot exists!
+        if best is not None and best[0] > 0.5:
+            memory.target = best[1] # so make it
+    return move_toward(paddle_frect.pos[1], memory.target)
