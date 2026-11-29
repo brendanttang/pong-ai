@@ -69,7 +69,7 @@ def reach_gap(paddle_top, moves, ball_y, paddle_size, size, table_size):
 def hit_range(paddle_top, moves, ball_y, paddle_size, size, table_size):
     lo, hi = paddle_range(paddle_top, moves, paddle_size, table_size)
     c = ball_y + size[1] / 2 - paddle_size[1] / 2
-    reach = (paddle_size[1] + size[1]) / 2
+    reach = (paddle_size[1] + size[1]) / 2 - 0.5
     lo, hi = max(lo, int(math.floor(c - reach)) + 1), min(hi, int(math.ceil(c + reach)) - 1)
     if lo > hi:
         return None
