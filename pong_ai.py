@@ -202,6 +202,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
                 memory.target = min(max(round(c), lo), hi) # next level: aim for centre of ball
             best = None
+            candidates = []
             # how are these keys ranked? well:
             # BALL COMING TOWARDS ##############################
             # highest key: an attack (winning shot)
@@ -214,19 +215,26 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
             for moves, lo, hi, pos, s, end in options:
                 for top, out in shots(pos[1], s, lo, hi, facing, paddle_frect.size, ball_frect.size, end):
                     there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
-                    if there is None:
-                        continue
-                    gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
-                    span = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
-                    if span is None:
-                        key = (2, min(gap, 25))
-                    else:
-                        slack = (span[1] - span[0]) / 2
-                        key = (1, min(slack, 15), gap) if slack >= 0 else (0, slack)
-                    if best is None or key > best[0]:
-                        best = (key, top)
+                    if there is not None:
+                        gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
+                        candidates.append((gap, top, moves, pos, out))
+            candidates.sort(reverse = True)
+            for gap, top, moves, pos, out in candidates:
+                if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5:
+                    break # already found a win no need to continue searching
+                span = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
+                if span is None:
+                    best = ((2, min(gap, 25)), top)
+                    break
+                slack = (span[1] - span[0]) / 2
+                key = (1, min(slack, 15), gap) if slack >= 0 else (0, slack)
+                if best is None or key > best[0]:
+                    best = (key, top)
                 if best is not None:
-                    memory.target = best[1]
+                    if span[0] + 4 <= span[1]:
+                        memory.target = min(max(centre, span[0] + 2), span[1] - 2)
+                    else:
+                        memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
         else:
             span = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
             if span is not None:
