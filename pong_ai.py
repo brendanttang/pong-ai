@@ -76,15 +76,24 @@ def hit_range(paddle_top, moves, ball_y, paddle_size, size, table_size):
     return lo, hi
 
 # return a list [(top, (vx, vy)), ...] for every top in range (lo, hi)
-def shots(ball_y, speed, lo, hi, facing, paddle_size, size):
+def shots(ball_y, speed, lo, hi, facing, paddle_size, size, side = None):
     out = []
-    s = 1.2 * math.sqrt(speed[0] ** 2 + speed[1] ** 2)
-    sigma = 1 if facing == 1 else -1
     for top in range(lo, hi + 1):
-        d = ball_y + size[1] / 2 - (top + paddle_size[1] / 2)
-        angle = max(-1.0, min(1.0, d / 35)) * math.pi / 4
-        out.append((top, (sigma * s * math.cos(angle), s * math.sin(angle))))
+        d = ball_y + size[1] / 2 - (top + paddle_size[1] / 2) if side is None else side * 35
+        out.append((top, bounce(speed, d, facing)))
     return out
+
+# return ball's speed (vx, vy) after hit by a paddle with offset d
+def bounce(speed, d, facing, same_paddle = False):
+    direction = 1 if facing == 1 else -1 # sign of x direction ball will bounce to
+    dtheta = math.pi / 140 * max(-35, min(35, d)) # angle change after rebound
+    vx = direction * (abs(speed[0]) * math.cos(dtheta) - speed[1] * math.sin(dtheta))
+    cy = abs(speed[0]) * math.sin(dtheta) + speed[1] * math.cos(dtheta)
+    if direction * vx < 1:
+        vy = math.copysign(math.sqrt(vx ** 2 + vy ** 2 - 1), vy)
+        vx = direction
+    k = 1.0 if same_paddle else 1.2 # ball speeds up when hitting paddle
+    return vx * k, vy * k
 
 ############################## DECISION MAKING ##############################
 
