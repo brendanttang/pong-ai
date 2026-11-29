@@ -169,18 +169,17 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
             moves, lo, hi, pos, s, end = options[0]
             c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
             memory.target = min(max(round(c), lo), hi) # next level is hit at centre
+        opp_back = other_paddle_frect.pos[0] + other_paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
         best = None
         for moves, lo, hi, pos, s, end in options:
             for top, out in shots(pos[1], s, lo, hi, facing, paddle_frect.size, ball_frect.size, end):
                 there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
-                # again this should never happen (future proofing)
-                if there is None:
-                    # print("there is something very very wrong... (1)")
+                if there is None or strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
                     continue
-                gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size) # how far outside opponent's reach the ball lands
+                gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
                 if best is None or gap > best[0]:
                     best = (gap, top)
         # winning shot exists!
-        if best is not None and best[0] > 0.5:
+        if best is not None:
             memory.target = best[1] # so make it
     return move_toward(paddle_frect.pos[1], memory.target)
