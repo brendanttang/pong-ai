@@ -106,8 +106,10 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
     arrival = predict(ball_pos, speed, face, size, table_size) 
     end = predict(ball_pos, speed, back, size, table_size) 
     # ball is moving away
-    if arrival is None or end is None:
+    if end is None:
         return []
+    if arrival is None:
+        arrival = (0.0, ball_pos, speed)
     frames, pos, s = arrival
     first = max(1, int(math.ceil(frames - 1e-9))) + extra # moves until "first chance" frame
     out = []
@@ -224,8 +226,10 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                         key = (1, min(slack, 15), gap) if slack >= 0 else (0, slack)
                     if best is None or key > best[0]:
                         best = (key, top)
+                if best is not None:
+                    memory.target = best[1]
         else:
             span = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
             if span is not None:
-                memory.target = min(max(round((span[0] + span[1])) / 2), 0, table_size[1] - paddle_frect.size[1])
+                memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
     return move_toward(paddle_frect.pos[1], memory.target)
