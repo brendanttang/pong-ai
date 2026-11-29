@@ -150,7 +150,6 @@ def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table
     moves, olo, ohi, opos, ospeed, end = options[0]
     lo, hi = paddle_range(my_top, my_extra + moves - opp_extra, my_size, table_size) # your range for when opponent hits
     reach = (my_size[1] + size[1]) / 2 - 0.5
-    # try opponent's possible positions every 5 px
     for moves, olo, ohi, opos, ospeed, end in options:
         late = moves - options[0][0]
         for top, reply in shots(opos[1], ospeed, top, top, opp_facing, opp_size, size, end):
