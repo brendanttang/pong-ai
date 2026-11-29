@@ -133,6 +133,33 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
         seen = (min(hits[0], seen[0]), max(hits[1], seen[1]))
     return out
 
+############################## "DEFEND" ##############################
+
+# return the range (lo, hi) of paddle tops where the paddle can wait and still return every reply the opponent can make
+# will return None if the opponent can't hit the ball at all
+# what if no safe spot exists? will still return (lo, hi) but now lo > hi
+def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table_size):
+    opp_face, opp_back, opp_facing, opp_size = opp
+    my_face, my_size = me
+    options = strip_hits(opp_top, pos, speed, opp_face, opp_back, opp_size, size, table_size, opp_extra, 0.5)
+    # opponent can't hit => winning shot
+    if not options:
+        return None
+    moves, olo, ohi, opos, ospeed, end = options[0]
+    lo, hi = paddle_range(my_top, my_extra + moves - opp_extra, my_size, table_size) # your range for when opponent hits
+    reach = (my_size[1] + size[1]) / 2 - 0.5
+    # try opponent's possible positions every 5 px
+    for top in sorted(set(range(olo, ohi + 1, 5)) | {ohi}): # union avoids duplicate ohi
+        top, reply = shots(opos[1], ospeed, top, top, opp_facing, opp_size, size, end)[0]
+        back = predict(opos, reply, my_face, size, table_size) # again predict location when it reaches the paddle
+        if back is None:
+            # print("this really should not be happening... [2]")
+            continue
+        c = back[1][1] + size[1] / 2 - my_size[1] / 2
+        room = reach + int(math.ceil(back[0] - 1e-9)) # how far from c you can be when the opponent hits to get there on time
+        lo, hi = max(lo, c - room), min(hi, c + room)
+    return lo, hi
+
 ############################## DECISION MAKING ##############################
 
 # return move that moves top of paddle towards target
@@ -147,14 +174,14 @@ def move_toward(paddle_top, target):
 def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     # very important values to know
     side = 'L' if paddle_frect.pos[0] < table_size[0] / 2 else 'R'
-    facing = 1 if side == 'L' else 0
+    facing, opp_facing = (1, 0) if side == 'L' else (0, 1)
     lag = 0 if side == 'L' else 1
     serve = (table_size[0] / 2 - ball_frect.size[0] / 2, table_size[1] / 2 - ball_frect.size[1] / 2)
     centre = table_size[1] / 2 - paddle_frect.size[1] / 2
     memory = memories.setdefault(side, Memory(centre))
     speed = memory.velocity(ball_frect.pos, serve)
-    # here we sort of have a priority system
-    # lowest level is go to centre
+    # each shot gets a key and the biggest key wins
+    # by default when serving go to mid
     if ball_frect.pos == serve:
         memory.target = centre
     if speed is not None:
@@ -163,23 +190,42 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
         else:
             face, opp_face = paddle_frect.pos[0] - ball_frect.size[0], other_paddle_frect.pos[0] + other_paddle_frect.size[0]
         back = paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
-        memory.target = centre
-        options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size) # all ways to hit the ball
-        if options:
-            moves, lo, hi, pos, s, end = options[0]
-            c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
-            memory.target = min(max(round(c), lo), hi) # next level is hit at centre
         opp_back = other_paddle_frect.pos[0] + other_paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
-        best = None
-        for moves, lo, hi, pos, s, end in options:
-            for top, out in shots(pos[1], s, lo, hi, facing, paddle_frect.size, ball_frect.size, end):
-                there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
-                if there is None or strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
-                    continue
-                gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
-                if best is None or gap > best[0]:
-                    best = (gap, top)
-        # winning shot exists!
-        if best is not None:
-            memory.target = best[1] # so make it
+        opp = (opp_face, opp_back, opp_facing, other_paddle_frect.size)
+        me = (face, paddle_frect.size)
+        memory.target = centre # go to mid by default (when losing)
+        if (speed[0] < 0) == (side == 'L'):
+            options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size)
+            if options:
+                moves, lo, hi, pos, s, end = options[0]
+                c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
+                memory.target = min(max(round(c), lo), hi) # next level: aim for centre of ball
+            best = None
+            # how are these keys ranked? well:
+            # BALL COMING TOWARDS ##############################
+            # highest key: an attack (winning shot)
+            # then: a safe shot (ranked by room to spare, capped at 15 px)
+            # then: least bad shot (again ranked by replies being closest to being coverable)
+            # BALL GOING AWAY ##############################
+            # wait at middle of the covering range
+            # if no spot covers every reply (lo > hi in cover) it'll end up between the two limits
+            #   -> obviously pointless against other attacking bots but this works well enough against incompetent ones
+            for moves, lo, hi, pos, s, end in options:
+                for top, out in shots(pos[1], s, lo, hi, facing, paddle_frect.size, ball_frect.size, end):
+                    there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
+                    if there is None:
+                        continue
+                    gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
+                    span = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
+                    if span is None:
+                        key = (2, min(gap, 25))
+                    else:
+                        slack = (span[1] - span[0]) / 2
+                        key = (1, min(slack, 15), gap) if slack >= 0 else (0, slack)
+                    if best is None or key > best[0]:
+                        best = (key, top)
+        else:
+            span = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
+            if span is not None:
+                memory.target = min(max(round((span[0] + span[1])) / 2), 0, table_size[1] - paddle_frect.size[1])
     return move_toward(paddle_frect.pos[1], memory.target)
