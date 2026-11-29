@@ -137,7 +137,7 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
 
 ############################## "DEFEND" ##############################
 
-# return the range (lo, hi) of paddle tops where the paddle can wait and still return every reply the opponent can make
+# return the range (lo, hi) of discrete paddle tops where the paddle can wait and still return every reply the opponent can make
 # will return None if the opponent can't hit the ball at all
 # what if no safe spot exists? will still return (lo, hi) but now lo > hi
 def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table_size):
@@ -151,16 +151,16 @@ def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table
     lo, hi = paddle_range(my_top, my_extra + moves - opp_extra, my_size, table_size) # your range for when opponent hits
     reach = (my_size[1] + size[1]) / 2 - 0.5
     # try opponent's possible positions every 5 px
-    for top in sorted(set(range(olo, ohi + 1, 5)) | {ohi}): # union avoids duplicate ohi
-        top, reply = shots(opos[1], ospeed, top, top, opp_facing, opp_size, size, end)[0]
-        back = predict(opos, reply, my_face, size, table_size) # again predict location when it reaches the paddle
-        if back is None:
-            # print("this really should not be happening... [2]")
-            continue
-        c = back[1][1] + size[1] / 2 - my_size[1] / 2
-        room = reach + int(math.ceil(back[0] - 1e-9)) # how far from c you can be when the opponent hits to get there on time
-        lo, hi = max(lo, c - room), min(hi, c + room)
-    return lo, hi
+    for moves, olo, ohi, opos, ospeed, end in options:
+        late = moves - options[0][0]
+        for top, reply in shots(opos[1], ospeed, top, top, opp_facing, opp_size, size, end):
+            back = predict(opos, reply, my_face, size, table_size) # again predict location when it reaches the paddle
+            if back is None:
+                continue
+            c = back[1][1] + size[1] / 2 - my_size[1] / 2
+            room = reach + max(0, int(math.ceil(back[0] - 1e-9)) - 2) + late # how far from c you can be when the opponent hits to get there on time
+            lo, hi = max(lo, c - room), min(hi, c + room)
+    return int(math.ceil(lo)), int(math.floor(hi))
 
 ############################## DECISION MAKING ##############################
 
