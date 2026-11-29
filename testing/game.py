@@ -1,5 +1,4 @@
 """This is a copy of the original engine with some small tweaks to increase QOL when testing."""
-import pong_ai_V1
 
 #   PongAIvAI
 #   Authors: Michael Guerzhoy and Denis Begun, 2014-2022.
@@ -382,10 +381,24 @@ def init_game():
 
 
 
+    import importlib # thanks cs50!
 
+    if len(sys.argv) != 3:
+        sys.exit("Usage: python3 game.py <left_bot> <right_bot>")
 
-    paddles[0].move_getter = pong_ai_V1.pong_ai
-    paddles[1].move_getter = pong_ai_V1.pong_ai
+    bots = []
+    for name in sys.argv[1:]:
+        name = name[:-3] if name.endswith(".py") else name
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            sys.exit("Could not find bot: " + name)
+        if not callable(getattr(module, "pong_ai", None)):
+            sys.exit("Not a bot (no pong_ai function): " + name)
+        # this is the part where you find the error i haven't accounted for and break it
+        bots.append(module.pong_ai)
+
+    paddles[0].move_getter, paddles[1].move_getter = bots
 
     game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, score_to_win, 1)
     ball = Ball(table_size, ball_size, paddle_bounce, wall_bounce, dust_error, init_speed_mag)
