@@ -101,24 +101,25 @@ def bounce(speed, d, facing, same_paddle = False):
     return vx * k, vy * k
 
 # return all ways the paddle can hit the ball while it is in the "hit strip"
-def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size):
+# extra is the number of moves the paddle gets before the ball starts from ball_pos
+def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size, extra = 0, margin = -0.5):
     arrival = predict(ball_pos, speed, face, size, table_size) 
     end = predict(ball_pos, speed, back, size, table_size) 
     # ball is moving away
     if arrival is None or end is None:
         return []
     frames, pos, s = arrival
-    first = int(math.ceil(frames - 1e-9)) # moves until "first chance" frame
+    first = max(1, int(math.ceil(frames - 1e-9))) + extra # moves until "first chance" frame
     out = []
     seen = None
-    hits = hit_range(paddle_top, first, pos[1], paddle_size, size, table_size)
+    hits = hit_range(paddle_top, first, pos[1], paddle_size, size, table_size, margin)
     if hits is not None:
         out.append((first, hits[0], hits[1], pos, s, None)) # None = face hit
         seen = hits # already seen this hit, saves search time
     # all non first-hit frames
-    for moves in range(first + 1, int(math.floor(end[0])) + 2):
-        p, sp = position_at(ball_pos, speed, moves - 1, size, table_size)
-        hits = hit_range(paddle_top, moves, p[1], paddle_size, size, table_size)
+    for moves in range(first + 1, int(math.floor(end[0])) + 2 + extra):
+        p, sp = position_at(ball_pos, speed, moves - 1 - extra, size, table_size)
+        hits = hit_range(paddle_top, moves, p[1], paddle_size, size, table_size, margin)
         if hits is None:
             continue
         if seen is None:
