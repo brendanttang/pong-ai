@@ -36,7 +36,7 @@ def fold(y, size, table_size):
     bounces = abs(int(math.floor((y+1) / L)))
     if r <= L:
         return r - 1, 1, bounces
-    return 2 * L - r, -1, bounces
+    return 2 * L - r - 1, -1, bounces
 
 # return position and speed of the ball after t frames
 def position_at(pos, speed, t, size, table_size):
@@ -174,7 +174,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
                 # again this should never happen (future proofing)
                 if there is None:
-                    print("there is something very very wrong... (1)")
+                    # print("there is something very very wrong... (1)")
                     continue
                 gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size) # how far outside opponent's reach the ball lands
                 if best is None or gap > best[0]:
