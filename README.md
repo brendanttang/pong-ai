@@ -59,4 +59,4 @@ pong-ai/
 
 ## Results
 
-It qualifies against `chaser_ai` 1000–2.
+It qualifies against `chaser_ai`.
