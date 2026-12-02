@@ -200,7 +200,7 @@ class Ball:
                 else:
                     self.speed = (v[0], v[1])
                 self.prev_bounce = paddle
-                self.hits.append((paddle.facing, paddle.frect.pos[1], d, v_in, self.speed, same))
+                self.hits.append((paddle.facing, paddle.frect.pos[1], d, v_in, self.speed, same, self.frect.pos))
                 #print "transformed speed: ", self.speed
 
                 while c > 0 or self.frect.intersect(paddle.frect):
@@ -263,9 +263,9 @@ def timeout(func, args=(), kwargs={}, timeout_duration=1, default=None):
         return it.result
 
 class Logger:
-    def __init__(self, modules, table_size):
+    def __init__(self, modules, table_size, tag = ""):
         os.makedirs("logs", exist_ok = True)
-        self.stamp = time.strftime("%Y%m%d-%H%M%S")
+        self.stamp = time.strftime("%Y%m%d-%H%M%S") + tag 
         self.modules = modules
         self.phys = [m for m in modules if hasattr(m, "predict")][0]
         self.table_size = table_size
@@ -281,10 +281,12 @@ class Logger:
         self.files[name][1].writerow(list(fields.values()))
     def frame_end(self, paddles, ball):
         self.frame += 1
-        for facing, top, d, v_in, v_out, same in ball.hits:
+        for facing, top, d, v_in, v_out, same, pos in ball.hits:
             side = "L" if facing == 1 else "R"
             pred = self.phys.bounce(v_in, d, facing, same) 
-            self.row("hits", {"point": self.point, "frame": self.frame, "side": side, "top": top, "d": d, "same": int(same), "vx_in": v_in[0], "vy_in": v_in[1], "vx": v_out[0], "vy": v_out[1], "vx_pred": pred[0], "vy_pred": pred[1], "err": math.hypot(pred[0] - v_out[0], pred[1] - v_out[1])})
+            memory = getattr(self.modules[0 if side == "L" else 1], "memories", {}).get(side)
+            claim = getattr(memory, "claim", None) # (2, ...) win, (1, ...) safe, (0, ...) least bad
+            self.row("hits", {"point": self.point, "frame": self.frame, "side": side, "top": top, "d": d, "same": int(same), "x": pos[0], "y": pos[1], "vx_in": v_in[0], "vy_in": v_in[1], "vx": v_out[0], "vy": v_out[1], "vx_pred": pred[0], "vy_pred": pred[1], "err": math.hypot(pred[0] - v_out[0], pred[1] - v_out[1]), "claim": "" if claim is None else claim[0], "key": "" if claim is None else " ".join("%g" % k for k in claim), "gap": getattr(memory, "claim_gap", "")})
         hit = bool(ball.hits)
         ball.hits = []
         fl = self.flight

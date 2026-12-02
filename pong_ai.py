@@ -46,6 +46,8 @@ def fold(y, size, table_size):
 # return position and speed of the ball after t frames
 def position_at(pos, speed, t, size, table_size):
     y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
+    t -= bounces / max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
+    y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
     return (pos[0] + speed[0] * t, y), (speed[0], speed[1] * sign)
 
 # return (frames, pos, speed) when the ball's left edge reaches x
@@ -59,6 +61,33 @@ def predict(pos, speed, x, size, table_size):
     # fixes time estimate when colliding with walls
     n = max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
     return frames + bounces / n, (x, y), (speed[0], speed[1] * sign)
+
+# return time, pos, speed when the ball's left edge reaches x, but this time using the engine's exact method. this may seem better, BUT...
+# this is SLOWER than predict => only used at high speed where my formula was wrong
+def step_to(pos, speed, x, size, table_size):
+    px, py, vx, vy = pos[0], pos[1], speed[0], speed[1]
+    if vx == 0 or (x - px) * vx < 0:
+        return None
+    walls = (lambda y: int(y) < 0, lambda y: int(y) + size[1] > table_size[1])
+    for frame in range(3000):
+        n = max(1, int((vx ** 2 + vy ** 2) ** .5))
+        mf = 1.0 / n
+        for j in range(n):
+            moved = False
+            for inside in walls:
+                if inside(py):
+                    c = 0
+                    while inside(py):
+                        px, py, c = px - .1 * vx * mf, py - .1 * vy * mf, c + 1
+                    vy = -vy
+                    while c > 0 or inside(py):
+                        px, py, c = px + .1 * vx * mf, py + .1 * vy * mf, c - 1
+                    moved = True
+            if not moved:
+                px, py = px + vx * mf, py + vy * mf
+            if (x - px) * vx <= 0:
+                return frame + (j + 1) * mf, (px, py), (vx, vy)
+    return None
 
 # return the lowest and highest (DISCRETE) paddle top reachable in moves moves 
 def paddle_range(paddle_top, moves, paddle_size, table_size):
@@ -107,9 +136,10 @@ def bounce(speed, d, facing, same_paddle = False):
 
 # return all ways the paddle can hit the ball while it is in the "hit strip"
 # extra is the number of moves the paddle gets before the ball starts from ball_pos
-def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size, extra = 0, margin = -0.5):
-    arrival = predict(ball_pos, speed, face, size, table_size) 
-    end = predict(ball_pos, speed, back, size, table_size) 
+def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size, extra = 0, margin = -0.5, exact = False):
+    find = step_to if exact else predict # exact stepping only when asked
+    arrival = find(ball_pos, speed, face, size, table_size)
+    end = find(ball_pos, speed, back, size, table_size)
     # ball is moving away
     if end is None:
         return []
@@ -226,7 +256,8 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
         me = (face, back, paddle_frect.size)
         memory.target = centre # go to mid by default (when losing)
         if (speed[0] < 0) == (side == 'L'):
-            options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size)
+            exact = speed[0] ** 2 + speed[1] ** 2 > 400 # above 20 px per frame, use the engine code instead 
+            options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size, 0, -0.5, exact)
             if options:
                 moves, lo, hi, pos, s, end = options[0]
                 c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
@@ -275,5 +306,6 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 keep = min((span[1] - span[0]) / 2, 20) # slack to keep while drifting to the middle
                 if keep >= 0:
                     memory.target = round(min(max(centre, span[0] + keep), span[1] - keep))
+                else:
                     memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
     return move_toward(paddle_frect.pos[1], memory.target)
