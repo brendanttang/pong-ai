@@ -222,20 +222,22 @@ def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table
     options = strip_hits(opp_top, pos, speed, opp_face, opp_back, opp_size, size, table_size, opp_extra, 0.5)
     # opponent can't hit => winning shot
     if not options:
-        return None
+        return None, 0
     moves, olo, ohi, opos, ospeed, end = options[0]
     lo, hi = paddle_range(my_top, my_extra + moves - opp_extra, my_size, table_size) # your range for when opponent hits
     reach = (my_size[1] + size[1]) / 2 - 0.5
+    n = 0
     for moves, olo, ohi, opos, ospeed, end in options:
         late = moves - options[0][0]
         for top, reply in shots(opos[1], ospeed, olo, ohi, opp_facing, opp_size, size, end):
             strip = my_strip(opos, reply, my_face, my_back, size, table_size) # where reply crosses my line
+            n += 1
             if strip is None:
                 continue
             c_lo, c_hi = strip[1] + size[1] / 2 - my_size[1] / 2, strip[2] + size[1] / 2 - my_size[1] / 2
             room = reach + max(0, int(math.ceil(strip[0] - 1e-9)) - 2) + late # how far you can be when the opponent hits to get there on time
             lo, hi = max(lo, c_lo - room), min(hi, c_hi + room)
-    return int(math.ceil(lo)), int(math.floor(hi))
+    return (int(math.ceil(lo)), int(math.floor(hi))), n
 
 ############################## DECISION MAKING ##############################
 
@@ -310,12 +312,17 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                     break # no later win can beat tihs one even with the edge bonus
                 if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5 and gap + 1 <= best[0][2]:
                     break # no later shot can be a win or beat this safe shot
-                span = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
-                if span is None:
+                # do the cheap win test first
+                if gap > 0.5 and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
                     key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                 else:
-                    slack = (span[1] - span[0]) / 2
-                    key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
+                    span, n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
+                    memory.work += n
+                    if span is None:
+                        key = (2, min(gap, 25) + 0.5 * min(edge, 10))
+                    else:
+                        slack = (span[1] - span[0]) / 2
+                        key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
                     best = (key, top)
             if best is not None:
