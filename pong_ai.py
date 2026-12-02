@@ -256,11 +256,15 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     centre = table_size[1] / 2 - paddle_frect.size[1] / 2
     memory = memories.setdefault(side, Memory(centre))
     speed = memory.velocity(ball_frect.pos, serve)
+    memory.frame += 1
+    memory.work = 0
     # each shot gets a key and the biggest key wins
     # by default when serving go to mid
     if ball_frect.pos == serve:
         memory.target = centre
+        memory.flight = None 
     if speed is not None:
+        memory.new_flight(speed[0] > 0)
         if side == 'L':
             face, opp_face = paddle_frect.pos[0] + paddle_frect.size[0], other_paddle_frect.pos[0] - ball_frect.size[0]
         else:
