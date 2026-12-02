@@ -62,6 +62,33 @@ def predict(pos, speed, x, size, table_size):
     n = max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
     return frames + bounces / n, (x, y), (speed[0], speed[1] * sign)
 
+# return time, pos, speed when the ball's left edge reaches x, but this time using the engine's exact method. this may seem better, BUT...
+# this is SLOWER than predict => only used at high speed where my formula was wrong
+def step_to(pos, speed, x, size, table_size):
+    px, py, vx, vy = pos[0], pos[1], speed[0], speed[1]
+    if vx == 0 or (x - px) * vx < 0:
+        return None
+    walls = (lambda y: int(y) < 0, lambda y: int(y) + size[1] > table_size[1])
+    for frame in range(3000):
+        n = max(1, int((vx ** 2 + vy ** 2) ** .5))
+        mf = 1.0 / n
+        for j in range(n):
+            moved = False
+            for inside in walls:
+                if inside(py):
+                    c = 0
+                    while inside(py):
+                        px, py, c = px - .1 * vx * mf, py - .1 * vy * mf, c + 1
+                    vy = -vy
+                    while c > 0 or inside(py):
+                        px, py, c = px + .1 * vx * mf, py + .1 * vy * mf, c - 1
+                    moved = True
+            if not moved:
+                px, py = px + vx * mf, py + vy * mf
+            if (x - px) * vx <= 0:
+                return frame + (j + 1) * mf, (px, py), (vx, vy)
+    return None
+
 # return the lowest and highest (DISCRETE) paddle top reachable in moves moves 
 def paddle_range(paddle_top, moves, paddle_size, table_size):
     paddle_top = int(round(paddle_top))
