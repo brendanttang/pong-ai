@@ -1,8 +1,13 @@
+# https://github.com/brendanttang/pong-ai :D
+# -> (note: private until a certain application im waiting on comes out)
+# -> there is SO much more time that went into this through testing rather than just coding
+
 ############################## GROUNDWORK ##############################
 
 import math
 
 # one side's memory between calls 
+# why a class? https://nifty.stanford.edu/2018/guerzhoy-pong-ai-tournament/handout/index.html for fun :)
 class Memory:
     def __init__(self, centre):
         self.prev_pos = None
@@ -40,8 +45,8 @@ def fold(y, size, table_size):
 
 # return position and speed of the ball after t frames
 def position_at(pos, speed, t, size, table_size):
-    y, sign, bounces = fold(pos[1] + speed[1]*t, size, table_size)
-    return (pos[0] + speed[0]*t, y), (speed[0], speed[1]*sign)
+    y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
+    return (pos[0] + speed[0] * t, y), (speed[0], speed[1] * sign)
 
 # return (frames, pos, speed) when the ball's left edge reaches x
 # frames is just time, but we specify the unit (a frame)
@@ -135,14 +140,39 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
         seen = (min(hits[0], seen[0]), max(hits[1], seen[1]))
     return out
 
+# return the smallest reach gap over every frame of my hit line, and the paddle top centred on the ball in that frame
+# will return None if the ball is moving away
+def reach_margin(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size):
+    arrival = predict(ball_pos, speed, face, size, table_size)
+    end = predict(ball_pos, speed, back, size, table_size)
+    if end is None:
+        return None
+    if arrival is None:
+        arrival = (0.0, ball_pos, speed)
+    first = max(1, int(math.ceil(arrival[0] - 1e-9)))
+    best = (reach_gap(paddle_top, first, arrival[1][1], paddle_size, size, table_size), arrival[1][1])
+    for moves in range(first + 1, int(math.floor(end[0])) + 2):
+        p, sp = position_at(ball_pos, speed, moves - 1, size, table_size)
+        best = min(best, (reach_gap(paddle_top, moves, p[1], paddle_size, size, table_size), p[1]))
+    return best[0], best[1] + size[1] / 2 - paddle_size[1] / 2
+
 ############################## "DEFEND" ##############################
+
+# return time until ball reaches my face and its lowest and highest top while it crosses my side
+# will return None if it is moving away
+def my_strip(pos, speed, face, back, size, table_size):
+    arrival = predict(pos, speed, face, size, table_size)
+    end = predict(pos, speed, back, size, table_size)
+    if arrival is None or end is None:
+        return None
+    return arrival[0], min(arrival[1][1], end[1][1]), max(arrival[1][1], end[1][1])
 
 # return the range (lo, hi) of discrete paddle tops where the paddle can wait and still return every reply the opponent can make
 # will return None if the opponent can't hit the ball at all
 # what if no safe spot exists? will still return (lo, hi) but now lo > hi
 def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table_size):
     opp_face, opp_back, opp_facing, opp_size = opp
-    my_face, my_size = me
+    my_face, my_back, my_size = me
     options = strip_hits(opp_top, pos, speed, opp_face, opp_back, opp_size, size, table_size, opp_extra, 0.5)
     # opponent can't hit => winning shot
     if not options:
@@ -153,12 +183,12 @@ def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table
     for moves, olo, ohi, opos, ospeed, end in options:
         late = moves - options[0][0]
         for top, reply in shots(opos[1], ospeed, olo, ohi, opp_facing, opp_size, size, end):
-            back = predict(opos, reply, my_face, size, table_size) # again predict location when it reaches the paddle
-            if back is None:
+            strip = my_strip(opos, reply, my_face, my_back, size, table_size) # where reply crosses my line
+            if strip is None:
                 continue
-            c = back[1][1] + size[1] / 2 - my_size[1] / 2
-            room = reach + max(0, int(math.ceil(back[0] - 1e-9)) - 2) + late # how far from c you can be when the opponent hits to get there on time
-            lo, hi = max(lo, c - room), min(hi, c + room)
+            c_lo, c_hi = strip[1] + size[1] / 2 - my_size[1] / 2, strip[2] + size[1] / 2 - my_size[1] / 2
+            room = reach + max(0, int(math.ceil(strip[0] - 1e-9)) - 2) + late # how far you can be when the opponent hits to get there on time
+            lo, hi = max(lo, c_lo - room), min(hi, c_hi + room)
     return int(math.ceil(lo)), int(math.floor(hi))
 
 ############################## DECISION MAKING ##############################
@@ -193,7 +223,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
         back = paddle_frect.pos[0] + paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
         opp_back = other_paddle_frect.pos[0] + other_paddle_frect.size[0] / 2 - ball_frect.size[0] / 2
         opp = (opp_face, opp_back, opp_facing, other_paddle_frect.size)
-        me = (face, paddle_frect.size)
+        me = (face, back, paddle_frect.size)
         memory.target = centre # go to mid by default (when losing)
         if (speed[0] < 0) == (side == 'L'):
             options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size)
@@ -201,6 +231,10 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 moves, lo, hi, pos, s, end = options[0]
                 c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
                 memory.target = min(max(round(c), lo), hi) # next level: aim for centre of ball
+            else:
+                miss = reach_margin(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size)
+                if miss is not None and miss[0] <= 3:
+                    memory.target = min(max(round(miss[1]), 0), table_size[1] - paddle_frect.size[1]) # only just out of reach: chase anyway
             best = None
             candidates = []
             # how are these keys ranked? well:
@@ -217,17 +251,20 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                     there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
                     if there is not None:
                         gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
-                        candidates.append((gap, top, moves, pos, out))
+                        edge = min(top - lo, hi - top) # how far this top is from the ends of what i can reach
+                        candidates.append((gap, top, moves, pos, out, edge))
             candidates.sort(reverse = True)
-            for gap, top, moves, pos, out in candidates:
-                if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5:
-                    break # already found a win no need to continue searching
+            for gap, top, moves, pos, out, edge in candidates:
+                if best is not None and best[0][0] == 2 and min(gap, 25) + 5 <= best[0][1]:
+                    break # no later win can beat tihs one even with the edge bonus
+                if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5 and gap + 1 <= best[0][2]:
+                    break # no later shot can be a win or beat this safe shot
                 span = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
                 if span is None:
-                    best = ((2, min(gap, 25)), top)
-                    break
-                slack = (span[1] - span[0]) / 2
-                key = (1, min(slack, 15), gap) if slack >= 0 else (0, slack)
+                    key = (2, min(gap, 25) + 0.5 * min(edge, 10))
+                else:
+                    slack = (span[1] - span[0]) / 2
+                    key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
                     best = (key, top)
             if best is not None:
@@ -235,8 +272,8 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
         else:
             span = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
             if span is not None:
-                if span[0] + 4 <= span[1]:
-                    memory.target = min(max(centre, span[0] + 2), span[1] - 2)
-                else:
+                keep = min((span[1] - span[0]) / 2, 20) # slack to keep while drifting to the middle
+                if keep >= 0:
+                    memory.target = round(min(max(centre, span[0] + keep), span[1] - keep))
                     memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
     return move_toward(paddle_frect.pos[1], memory.target)
