@@ -307,6 +307,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                         edge = min(top - lo, hi - top) # how far this top is from the ends of what i can reach
                         candidates.append((gap, top, moves, pos, out, edge))
             candidates.sort(reverse = True)
+            limit = WORK_LIMIT * (URGENT_MULT if options and options[0][0] <= URGENT_FRAMES else 1)
             for gap, top, moves, pos, out, edge in candidates:
                 if best is not None and best[0][0] == 2 and min(gap, 25) + 5 <= best[0][1]:
                     break # no later win can beat tihs one even with the edge bonus
@@ -318,6 +319,8 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 else:
                     k = (top, memory.frame + moves) # the same shot keeps this key from frame to frame
                     if k not in memory.cache:
+                        if memory.work >= limit:
+                            continue # out of work on this call D:
                         memory.cache[k], n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
                         memory.work += n
                     span = memory.cache[k]
