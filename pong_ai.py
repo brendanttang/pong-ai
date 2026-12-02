@@ -215,6 +215,7 @@ def my_strip(pos, speed, face, back, size, table_size):
 # return the range (lo, hi) of discrete paddle tops where the paddle can wait and still return every reply the opponent can make
 # will return None if the opponent can't hit the ball at all
 # what if no safe spot exists? will still return (lo, hi) but now lo > hi
+# will also return how many replies it checked (work done)
 def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table_size):
     opp_face, opp_back, opp_facing, opp_size = opp
     my_face, my_back, my_size = me
