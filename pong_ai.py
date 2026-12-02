@@ -6,8 +6,13 @@
 
 import math
 
+WORK_LIMIT = 1115 # tuned from ECF computer speed!
+URGENT_FRAMES = 6 # allow more work  
+URGENT_MULT = 1 # by this much 
+
 # one side's memory between calls 
 # why a class? https://nifty.stanford.edu/2018/guerzhoy-pong-ai-tournament/handout/index.html for fun :)
+# -> and they're much nicer to use imo
 class Memory:
     def __init__(self, centre):
         self.prev_pos = None
