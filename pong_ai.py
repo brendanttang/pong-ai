@@ -250,6 +250,7 @@ def move_toward(paddle_top, target):
     return None
 
 # choose a move! 
+# this function keeps getting larger and larger :skull:
 def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     # very important values to know
     side = 'L' if paddle_frect.pos[0] < table_size[0] / 2 else 'R'
@@ -334,7 +335,12 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
             if best is not None:
                 memory.target = best[1]
         else:
-            span = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
+            last = memory.cache.get("wait")
+            if last is None or memory.work + last[1] <= WORK_LIMIT: # redo it only if last time's work still fits
+                last = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
+                memory.work += last[1]
+                memory.cache["wait"] = last
+            span = last[0]
             if span is not None:
                 keep = min((span[1] - span[0]) / 2, 20) # slack to keep while drifting to the middle
                 if keep >= 0:
