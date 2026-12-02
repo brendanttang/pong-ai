@@ -316,8 +316,11 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 if gap > 0.5 and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
                     key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                 else:
-                    span, n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
-                    memory.work += n
+                    k = (top, memory.frame + moves) # the same shot keeps this key from frame to frame
+                    if k not in memory.cache:
+                        memory.cache[k], n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
+                        memory.work += n
+                    span = memory.cache[k]
                     if span is None:
                         key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                     else:
