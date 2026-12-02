@@ -277,5 +277,6 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 keep = min((span[1] - span[0]) / 2, 20) # slack to keep while drifting to the middle
                 if keep >= 0:
                     memory.target = round(min(max(centre, span[0] + keep), span[1] - keep))
+                else:
                     memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
     return move_toward(paddle_frect.pos[1], memory.target)
