@@ -25,10 +25,7 @@ import pygame, sys, time, random, os
 from pygame.locals import *
 
 import math
-
-
-
-
+import csv
 
 white = [255, 255, 255]
 black = [0, 0, 0]
@@ -128,6 +125,7 @@ class Ball:
         self.dust_error = dust_error
         self.init_speed_mag = init_speed_mag
         self.prev_bounce = None
+        self.hits = [] # for logging
 
     def get_center(self):
         return (self.frect.pos[0] + .5*self.frect.size[0], self.frect.pos[1] + .5*self.frect.size[1])
@@ -176,7 +174,8 @@ class Ball:
 
                     c += 1
                 theta = paddle.get_angle(self.frect.pos[1]+.5*self.frect.size[1])
-
+                d = self.frect.pos[1] + .5 * self.frect.size[1] - (paddle.frect.pos[1] + paddle.size[1] / 2) 
+                v_in, same = self.speed, paddle is self.prev_bounce
 
                 v = self.speed
 
@@ -201,6 +200,7 @@ class Ball:
                 else:
                     self.speed = (v[0], v[1])
                 self.prev_bounce = paddle
+                self.hits.append((paddle.facing, paddle.frect.pos[1], d, v_in, self.speed, same))
                 #print "transformed speed: ", self.speed
 
                 while c > 0 or self.frect.intersect(paddle.frect):
@@ -262,6 +262,62 @@ def timeout(func, args=(), kwargs={}, timeout_duration=1, default=None):
     else:
         return it.result
 
+class Logger:
+    def __init__(self, modules, table_size):
+        os.makedirs("logs", exist_ok = True)
+        self.stamp = time.strftime("%Y%m%d-%H%M%S")
+        self.modules = modules
+        self.phys = [m for m in modules if hasattr(m, "predict")][0]
+        self.table_size = table_size
+        self.files = {}
+        self.frame = 0
+        self.point = 0
+        self.ball, self.heading, self.flight = None, None, None
+    def row(self, name, fields):
+        if name not in self.files:
+            f = open(os.path.join("logs", name + "_" + self.stamp + ".csv"), "w", newline = "")
+            self.files[name] = (f, csv.writer(f))
+            self.files[name][1].writerow(list(fields))
+        self.files[name][1].writerow(list(fields.values()))
+    def frame_end(self, paddles, ball):
+        self.frame += 1
+        for facing, top, d, v_in, v_out, same in ball.hits:
+            side = "L" if facing == 1 else "R"
+            pred = self.phys.bounce(v_in, d, facing, same) 
+            self.row("hits", {"point": self.point, "frame": self.frame, "side": side, "top": top, "d": d, "same": int(same), "vx_in": v_in[0], "vy_in": v_in[1], "vx": v_out[0], "vy": v_out[1], "vx_pred": pred[0], "vy_pred": pred[1], "err": math.hypot(pred[0] - v_out[0], pred[1] - v_out[1])})
+        hit = bool(ball.hits)
+        ball.hits = []
+        fl = self.flight
+        if fl is not None and ball is self.ball:
+            fl["k"] += 1
+            if ball.speed[1] * fl["vy"] < 0: 
+                fl["walls"] += 1
+            fl["vy"] = ball.speed[1]
+            at = self.phys.position_at(fl["pos"], fl["speed"], fl["k"], ball.size, self.table_size)[0]
+            if not fl["arrived"] and (hit or (fl["face"] - ball.frect.pos[0]) * fl["speed"][0] <= 0):
+                fl["arrived"] = True 
+                self.row("arrivals", {"point": self.point, "frame": self.frame, "speed": math.hypot(*fl["speed"]), "walls": fl["walls"], "frames_pred": fl["pred"][0], "frames": fl["k"], "frame_err": fl["k"] - math.ceil(fl["pred"][0] - 1e-9), "y_pred": "" if hit else at[1], "y": "" if hit else ball.frect.pos[1], "y_err": "" if hit else at[1] - ball.frect.pos[1]})
+            elif fl["arrived"] and not hit:
+                self.row("strip", {"point": self.point, "frame": self.frame, "speed": math.hypot(*fl["speed"]), "walls": fl["walls"], "k": fl["k"], "x_pred": at[0], "x": ball.frect.pos[0], "y_pred": at[1], "y": ball.frect.pos[1], "y_err": at[1] - ball.frect.pos[1]})
+         
+        heading = 0 if ball.speed[0] < 0 else 1 
+        if ball is not self.ball or heading != self.heading or hit:
+            self.ball, self.heading, self.flight = ball, heading, None 
+            return
+        if self.flight is None:
+            p = paddles[heading].frect
+            face = p.pos[0] + p.size[0] if heading == 0 else p.pos[0] - ball.size[0]
+            pred = self.phys.predict(ball.frect.pos, ball.speed, face, ball.size, self.table_size)
+            if pred is not None:
+                self.flight = {"pos": ball.frect.pos, "speed": ball.speed, "vy": ball.speed[1], "face": face, "pred": pred, "k": 0, "walls": 0, "arrived": False}
+    def close(self):
+        for f, w in self.files.values():
+            f.close()
+    def point_end(self, winner):
+        self.row("points", {"point": self.point, "frame": self.frame, "winner": winner})
+        self.point += 1
+##### ^ ADDED FOR LOGGING ^
+
 def render(screen, paddles, ball, score, table_size):
     screen.fill(black)
 
@@ -294,7 +350,7 @@ def check_point(score, ball, table_size):
     return (ball, score)
 
 
-def game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, score_to_win, display):
+def game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, score_to_win, display, logger = None):
     score = [0, 0]
 
 
@@ -304,6 +360,8 @@ def game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, sco
     while max(score) < score_to_win:
         old_score = score[:]
         ball, score = check_point(score, ball, table_size)
+        if logger is not None and score != old_score:
+            logger.point_end("L" if score[0] > old_score[0] else "R")
         paddles[0].move(paddles[1].frect, ball.frect, table_size)
         paddles[1].move(paddles[0].frect, ball.frect, table_size)
 
@@ -314,6 +372,8 @@ def game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, sco
         else:
             ball.move(paddles, table_size, 1)
 
+        if logger is not None:
+            logger.frame_end(paddles, ball)
 
         if not display:
             continue
@@ -380,11 +440,13 @@ def init_game():
 
     import importlib # thanks cs50!
 
-    if len(sys.argv) not in (3, 4):
-        sys.exit("Usage: python3 game.py <left_bot> <right_bot> [dust_error]")
-    if len(sys.argv) == 4:
+    log = "--log" in sys.argv
+    args = [a for a in sys.argv if a != "--log"]
+    if len(args) not in (3, 4):
+        sys.exit("Usage: python3 game.py <left_bot> <right_bot> [dust_error] [--log]")
+    if len(args) == 4:
         try: 
-            dust_error = float(sys.argv[3])
+            dust_error = float(args[3])
         except ValueError:
             sys.exit("dust_error must be a number")
     if not 0 <= dust_error <= 0.5:
@@ -393,7 +455,8 @@ def init_game():
     ball = Ball(table_size, ball_size, paddle_bounce, wall_bounce, dust_error, init_speed_mag)
 
     bots = []
-    for name in sys.argv[1:3]:
+    modules = []
+    for name in args[1:3]:
         if name.endswith(".py"):
             name = name[:-3]
         if name.startswith("pong_ai_"):
@@ -408,19 +471,24 @@ def init_game():
             sys.exit("Not a bot (no pong_ai function): " + module_name)
         # this is the part where you find the error i haven't accounted for and break it
         bots.append(module.pong_ai)
+        modules.append(module)
 
     paddles[0].move_getter, paddles[1].move_getter = bots
+    logger = Logger(modules, table_size) if log else None
 
-    game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, score_to_win, 1)
+    game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, score_to_win, 1, logger)
     ball = Ball(table_size, ball_size, paddle_bounce, wall_bounce, dust_error, init_speed_mag)
     screen.blit(pygame.font.Font(None, 32).render(str('SWITCHING SIDES'), True, white), [int(0.6*table_size[0])-8, 0])
 
     pygame.display.flip()
 
     paddles[0].move_getter, paddles[1].move_getter = paddles[1].move_getter, paddles[0].move_getter
+    if logger is not None:
+        logger.modules.reverse()
 
-    game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, score_to_win, 1)
-
+    game_loop(screen, paddles, ball, table_size, clock_rate, turn_wait_rate, score_to_win, 1, logger)
+    if logger is not None:
+        logger.close()
 
 
     pygame.quit()

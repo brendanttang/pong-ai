@@ -223,3 +223,8 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Private
+testing/summarize.py
+testing/convert.txt
+testing/private-bots/
