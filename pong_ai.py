@@ -19,6 +19,11 @@ class Memory:
         self.prev_disp = None
         self.target = centre
         self.served = False
+        # these are less obvious so here are some useful comments
+        self.cache = {} # slow results this flight
+        self.flight = None # direction of the ball the cache (see below) belongs to
+        self.frame = 0 # calls so far
+        self.work = 0 # replies checked this call
 
     # return ball's velocity 
     # will return None if there is no last frame
@@ -34,6 +39,11 @@ class Memory:
         if served or (past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6):
             return speed
         return None
+
+    # start a new cache (saved ans) when the ball turns around
+    def new_flight(self, direction):
+        if direction != self.flight:
+            self.flight, self.cache = direction, {}
 
 # memories
 memories = {}
