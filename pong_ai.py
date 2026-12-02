@@ -136,9 +136,10 @@ def bounce(speed, d, facing, same_paddle = False):
 
 # return all ways the paddle can hit the ball while it is in the "hit strip"
 # extra is the number of moves the paddle gets before the ball starts from ball_pos
-def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size, extra = 0, margin = -0.5):
-    arrival = predict(ball_pos, speed, face, size, table_size) 
-    end = predict(ball_pos, speed, back, size, table_size) 
+def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size, extra = 0, margin = -0.5, exact = False):
+    find = step_to if exact else predict # exact stepping only when asked
+    arrival = find(ball_pos, speed, face, size, table_size)
+    end = find(ball_pos, speed, back, size, table_size)
     # ball is moving away
     if end is None:
         return []
@@ -255,7 +256,8 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
         me = (face, back, paddle_frect.size)
         memory.target = centre # go to mid by default (when losing)
         if (speed[0] < 0) == (side == 'L'):
-            options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size)
+            exact = speed[0] ** 2 + speed[1] ** 2 > 400 # above 20 px per frame, use the engine code instead 
+            options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size, 0, -0.5, exact)
             if options:
                 moves, lo, hi, pos, s, end = options[0]
                 c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
