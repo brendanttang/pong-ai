@@ -46,6 +46,8 @@ def fold(y, size, table_size):
 # return position and speed of the ball after t frames
 def position_at(pos, speed, t, size, table_size):
     y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
+    t -= bounces / max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
+    y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
     return (pos[0] + speed[0] * t, y), (speed[0], speed[1] * sign)
 
 # return (frames, pos, speed) when the ball's left edge reaches x
