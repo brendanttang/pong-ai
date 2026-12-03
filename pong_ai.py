@@ -1,6 +1,5 @@
 # https://github.com/brendanttang/pong-ai :D
 # -> (note: private until a certain application im waiting on comes out)
-# -> there is SO much more time that went into this through testing rather than just coding
 
 ############################## GROUNDWORK ##############################
 
@@ -9,11 +8,6 @@ import math
 WORK_LIMIT = 1115 # tuned from ECF computer speed!
 URGENT_FRAMES = 6 # allow more work  
 URGENT_MULT = 1 # by this much 
-
-# dust is truly an interesting challenge with prediction
-DUST_PRIOR = 0 # assume no dust at first, as it will only (POSSIBLY) appear in finals
-DUST_Z = -1.0 # must beat this standard deviation of error to count as a win
-SPREAD = 0.58 # SD = dust / sqrt(3)
 
 # one side's memory between calls 
 # why a class? https://nifty.stanford.edu/2018/guerzhoy-pong-ai-tournament/handout/index.html for fun :)
@@ -24,24 +18,27 @@ class Memory:
         self.prev_disp = None
         self.target = centre
         self.served = False
+        # tracking
+        self.claim = None
+        self.claim_gap = None
         # these are less obvious so here are some useful comments
         self.cache = {} # slow results this flight
         self.flight = None # direction of the ball the cache (see below) belongs to
         self.frame = 0 # calls so far
         self.work = 0 # replies checked this call
-        # learn the dust level from wall bounces
-        self.last_speed = None # last trusted speed, to spot wall bounces
-        self.dust_seen = 0.0 # biggest dust factor seen so far
-        self.samples = 0 # dust factors seen so far
 
     # return ball's velocity 
     # will return None if there is no last frame
     def velocity(self, pos, serve_pos):
         if self.prev_pos is None or pos == serve_pos:
             self.prev_pos, self.prev_disp, self.served = pos, None, pos == serve_pos
+            if pos == serve_pos:
+                sub_fix.clear()
             return None
         speed = (pos[0] - self.prev_pos[0], pos[1] - self.prev_pos[1])
         past, served = self.prev_disp, self.served
+        if past is not None and past[0] != 0 and 0 <= speed[0] / past[0] < 1 - 1e-6:
+            self.learn_steps(speed, past) # a wall bounce this frame
         self.prev_pos, self.prev_disp, self.served = pos, speed, False
         # basically if the past displacement is not equal to the current velocity then the ball hit something and its current velocity is untrustworthy
         # HOWVER we know the velocity is trustworthy immediately after a serve 
@@ -49,18 +46,15 @@ class Memory:
             return speed
         return None
 
-    # learn the dust level from wall bounces
-    # the more i continue the more i am glad i made a Memory class
-    def learn_dust(self, speed):
-        last, self.last_speed = self.last_speed, speed
-        if last is None or (speed[0] > 0) != (last[0] > 0) or speed[1] * last[1] >= 0 or abs(last[1]) < 0.5:
-            return # no single wall bounce since the last trusted speed
-        self.dust_seen = max(self.dust_seen, abs(speed[0] / last[0] - 1), abs(speed[1] / last[1] + 1))
-        self.samples += 2
-
-    # return dust estimate (biggest factor scaled)
-    def dust(self):
-        return DUST_PRIOR if self.samples == 0 else self.dust_seen * (self.samples + 1) / self.samples
+    # after a wall bounce, learn how many sub-steps the engine used: the ball loses 1/n of a frame of travel
+    def learn_steps(self, speed, past):
+        s = math.sqrt(past[0] ** 2 + past[1] ** 2)
+        k = int(round(s))
+        if k < 2 or abs(s - k) > 1e-6:
+            return
+        n = int(round(1 / (1 - speed[0] / past[0])))
+        if n in (k, k - 1):
+            sub_fix[round(s, 6)] = n
 
     # start a new cache (saved ans) when the ball turns around
     def new_flight(self, direction):
@@ -69,6 +63,14 @@ class Memory:
 
 # memories
 memories = {}
+
+# sub-steps the engine was seen using for a whole-number speed (it can round down)
+sub_fix = {}
+
+# return the number of sub-steps the engine uses per frame at this speed
+def steps(speed):
+    s = math.sqrt(speed[0] ** 2 + speed[1] ** 2)
+    return sub_fix.get(round(s, 6), max(1, int(s)))
 
 # return ball's location (top edge), given ANY location 
 # also returns -1 if the walls have flipped the vertical speed
@@ -83,7 +85,7 @@ def fold(y, size, table_size):
 # return position and speed of the ball after t frames
 def position_at(pos, speed, t, size, table_size):
     y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
-    t -= bounces / max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
+    t -= bounces / steps(speed)
     y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
     return (pos[0] + speed[0] * t, y), (speed[0], speed[1] * sign)
 
@@ -96,8 +98,7 @@ def predict(pos, speed, x, size, table_size):
     frames = (x - pos[0]) / speed[0]
     y, sign, bounces = fold(pos[1] + speed[1] * frames, size, table_size)
     # fixes time estimate when colliding with walls
-    n = max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
-    return frames + bounces / n, (x, y), (speed[0], speed[1] * sign)
+    return frames + bounces / steps(speed), (x, y), (speed[0], speed[1] * sign)
 
 # return time, pos, speed when the ball's left edge reaches x, but this time using the engine's exact method. this may seem better, BUT...
 # this is SLOWER than predict => only used at high speed where my formula was wrong
@@ -125,6 +126,12 @@ def step_to(pos, speed, x, size, table_size):
             if (x - px) * vx <= 0:
                 return frame + (j + 1) * mf, (px, py), (vx, vy)
     return None
+
+# return the paddle moves made before the engine registers a hit at time t
+# it checks at the start of each sub-step, so a ball arriving in a frame's last sub-step is hit one frame later
+def moves_at(t, speed):
+    n = steps(speed)
+    return int(math.ceil(t * n - 1e-9)) // n + 1
 
 # return the lowest and highest (DISCRETE) paddle top reachable in moves moves 
 def paddle_range(paddle_top, moves, paddle_size, table_size):
@@ -183,7 +190,7 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
     if arrival is None:
         arrival = (0.0, ball_pos, speed)
     frames, pos, s = arrival
-    first = max(1, int(math.ceil(frames - 1e-9))) + extra # moves until "first chance" frame
+    first = max(1, moves_at(frames, s)) + extra # moves until "first chance" frame
     out = []
     seen = None
     hits = hit_range(paddle_top, first, pos[1], paddle_size, size, table_size, margin)
@@ -222,20 +229,6 @@ def reach_margin(paddle_top, ball_pos, speed, face, back, paddle_size, size, tab
         p, sp = position_at(ball_pos, speed, moves - 1, size, table_size)
         best = min(best, (reach_gap(paddle_top, moves, p[1], paddle_size, size, table_size), p[1]))
     return best[0], best[1] + size[1] / 2 - paddle_size[1] / 2
-
-# return how far dust can move the ball (one standard deviation) by the time it has travelled frames, and its wall bounces
-def spread(pos, speed, frames, dust, size, table_size):
-    vy = abs(speed[1])
-    if vy == 0:
-        return 0.0, 0
-    L = table_size[1] - size[1] + 2 # distance between the effective walls
-    t = ((L - 1 - pos[1]) if speed[1] > 0 else (pos[1] + 1)) / vy # frames until the first wall bounce
-    var, bounces = 0.0, 0
-    while t < frames:
-        var += (frames - t) ** 2 # error from this bounce grows until the ball arrives
-        bounces += 1
-        t += L / vy
-    return SPREAD * dust * vy * math.sqrt(var), bounces
 
 ############################## "DEFEND" ##############################
 
@@ -303,10 +296,8 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     if ball_frect.pos == serve:
         memory.target = centre
         memory.flight = None 
-        memory.last_speed = None
     if speed is not None:
         memory.new_flight(speed[0] > 0)
-        memory.learn_dust(speed)
         if side == 'L':
             face, opp_face = paddle_frect.pos[0] + paddle_frect.size[0], other_paddle_frect.pos[0] - ball_frect.size[0]
         else:
@@ -344,14 +335,17 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                     if there is not None:
                         gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
                         edge = min(top - lo, hi - top) # how far this top is from the ends of what i can reach
-                        sigma, bounces = spread(pos, out, there[0], memory.dust(), ball_frect.size, table_size)
-                        candidates.append((gap, top, moves, pos, out, edge, sigma, bounces))
+                        candidates.append((gap, top, moves, pos, out, edge))
             candidates.sort(reverse = True)
             limit = WORK_LIMIT * (URGENT_MULT if options and options[0][0] <= URGENT_FRAMES else 1)
-            for gap, top, moves, pos, out, edge, sigma, bounces in candidates:
-                m = 0.5 + DUST_Z * sigma # win margin, moved by the dust spread
-                if gap > m and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, m):
-                    key = (2, -bounces, min(gap, 25) + 0.5 * min(edge, 10)) # fewest bounces first (more bounces = more spread by dust)
+            for gap, top, moves, pos, out, edge in candidates:
+                if best is not None and best[0][0] == 2 and min(gap, 25) + 5 <= best[0][1]:
+                    break # no later win can beat tihs one even with the edge bonus
+                if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5 and gap + 1 <= best[0][2]:
+                    break # no later shot can be a win or beat this safe shot
+                # do the cheap win test first
+                if gap > 0.5 and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
+                    key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                 else:
                     k = (top, memory.frame + moves) # the same shot keeps this key from frame to frame
                     if k not in memory.cache:
@@ -360,15 +354,16 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                         memory.cache[k], n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
                         memory.work += n
                     span = memory.cache[k]
-                    if span is None: 
-                        key = (2, -bounces, min(gap, 25) + 0.5 * min(edge, 10)) if gap > m else (1, 15, gap + 0.1 * min(edge, 10))
+                    if span is None:
+                        key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                     else:
                         slack = (span[1] - span[0]) / 2
                         key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
-                    best = (key, top)
+                    best = (key, top, gap)
             if best is not None:
                 memory.target = best[1]
+            memory.claim, memory.claim_gap = (None, None) if best is None else (best[0], best[2])
         else:
             last = memory.cache.get("wait")
             if last is None or memory.work + last[1] <= WORK_LIMIT: # redo it only if last time's work still fits
