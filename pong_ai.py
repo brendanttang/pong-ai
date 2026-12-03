@@ -223,6 +223,20 @@ def reach_margin(paddle_top, ball_pos, speed, face, back, paddle_size, size, tab
         best = min(best, (reach_gap(paddle_top, moves, p[1], paddle_size, size, table_size), p[1]))
     return best[0], best[1] + size[1] / 2 - paddle_size[1] / 2
 
+# return how far dust can move the ball (one standard deviation) by the time it has travelled frames, and its wall bounces
+def spread(pos, speed, frames, dust, size, table_size):
+    vy = abs(speed[1])
+    if vy == 0:
+        return 0.0, 0
+    L = table_size[1] - size[1] + 2 # distance between the effective walls
+    t = ((L - 1 - pos[1]) if speed[1] > 0 else (pos[1] + 1)) / vy # frames until the first wall bounce
+    var, bounces = 0.0, 0
+    while t < frames:
+        var += (frames - t) ** 2 # error from this bounce grows until the ball arrives
+        bounces += 1
+        t += L / vy
+    return SPREAD * dust * vy * math.sqrt(var), bounces
+
 ############################## "DEFEND" ##############################
 
 # return time until ball reaches my face and its lowest and highest top while it crosses my side
