@@ -289,8 +289,10 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     if ball_frect.pos == serve:
         memory.target = centre
         memory.flight = None 
+        memory.last_speed = None
     if speed is not None:
         memory.new_flight(speed[0] > 0)
+        memory.learn_dust(speed)
         if side == 'L':
             face, opp_face = paddle_frect.pos[0] + paddle_frect.size[0], other_paddle_frect.pos[0] - ball_frect.size[0]
         else:
