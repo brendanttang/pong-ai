@@ -10,6 +10,11 @@ WORK_LIMIT = 1115 # tuned from ECF computer speed!
 URGENT_FRAMES = 6 # allow more work  
 URGENT_MULT = 1 # by this much 
 
+# dust is truly an interesting challenge with prediction
+DUST_PRIOR = 0 # assume no dust at first, as it will only (POSSIBLY) appear in finals
+DUST_Z = -1.0 # must beat this standard deviation of error to count as a win
+SPREAD = 0.58 # SD = dust / sqrt(3)
+
 # one side's memory between calls 
 # why a class? https://nifty.stanford.edu/2018/guerzhoy-pong-ai-tournament/handout/index.html for fun :)
 # -> and they're much nicer to use imo
@@ -24,6 +29,10 @@ class Memory:
         self.flight = None # direction of the ball the cache (see below) belongs to
         self.frame = 0 # calls so far
         self.work = 0 # replies checked this call
+        # learn the dust level from wall bounces
+        self.last_speed = None # last trusted speed, to spot wall bounces
+        self.dust_seen = 0.0 # biggest dust factor seen so far
+        self.samples = 0 # dust factors seen so far
 
     # return ball's velocity 
     # will return None if there is no last frame
@@ -39,6 +48,19 @@ class Memory:
         if served or (past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6):
             return speed
         return None
+
+    # learn the dust level from wall bounces
+    # the more i continue the more i am glad i made a Memory class
+    def learn_dust(self, speed):
+        last, self.last_speed = self.last_speed, speed
+        if last is None or (speed[0] > 0) != (last[0] > 0) or speed[1] * last[1] >= 0 or abs(last[1]) < 0.5:
+            return # no single wall bounce since the last trusted speed
+        self.dust_seen = max(self.dust_seen, abs(speed[0] / last[0] - 1), abs(speed[1] / last[1] + 1))
+        self.samples += 2
+
+    # return dust estimate (biggest factor scaled)
+    def dust(self):
+        return DUST_PRIOR if self.samples == 0 else self.dust_seen * (self.samples + 1) / self.samples
 
     # start a new cache (saved ans) when the ball turns around
     def new_flight(self, direction):
