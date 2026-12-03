@@ -6,14 +6,24 @@
 
 import math
 
+WORK_LIMIT = 1115 # tuned from ECF computer speed!
+URGENT_FRAMES = 6 # allow more work  
+URGENT_MULT = 1 # by this much 
+
 # one side's memory between calls 
 # why a class? https://nifty.stanford.edu/2018/guerzhoy-pong-ai-tournament/handout/index.html for fun :)
+# -> and they're much nicer to use imo
 class Memory:
     def __init__(self, centre):
         self.prev_pos = None
         self.prev_disp = None
         self.target = centre
         self.served = False
+        # these are less obvious so here are some useful comments
+        self.cache = {} # slow results this flight
+        self.flight = None # direction of the ball the cache (see below) belongs to
+        self.frame = 0 # calls so far
+        self.work = 0 # replies checked this call
 
     # return ball's velocity 
     # will return None if there is no last frame
@@ -29,6 +39,11 @@ class Memory:
         if served or (past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6):
             return speed
         return None
+
+    # start a new cache (saved ans) when the ball turns around
+    def new_flight(self, direction):
+        if direction != self.flight:
+            self.flight, self.cache = direction, {}
 
 # memories
 memories = {}
@@ -200,26 +215,29 @@ def my_strip(pos, speed, face, back, size, table_size):
 # return the range (lo, hi) of discrete paddle tops where the paddle can wait and still return every reply the opponent can make
 # will return None if the opponent can't hit the ball at all
 # what if no safe spot exists? will still return (lo, hi) but now lo > hi
+# will also return how many replies it checked (work done)
 def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table_size):
     opp_face, opp_back, opp_facing, opp_size = opp
     my_face, my_back, my_size = me
     options = strip_hits(opp_top, pos, speed, opp_face, opp_back, opp_size, size, table_size, opp_extra, 0.5)
     # opponent can't hit => winning shot
     if not options:
-        return None
+        return None, 0
     moves, olo, ohi, opos, ospeed, end = options[0]
     lo, hi = paddle_range(my_top, my_extra + moves - opp_extra, my_size, table_size) # your range for when opponent hits
     reach = (my_size[1] + size[1]) / 2 - 0.5
+    n = 0
     for moves, olo, ohi, opos, ospeed, end in options:
         late = moves - options[0][0]
         for top, reply in shots(opos[1], ospeed, olo, ohi, opp_facing, opp_size, size, end):
             strip = my_strip(opos, reply, my_face, my_back, size, table_size) # where reply crosses my line
+            n += 1
             if strip is None:
                 continue
             c_lo, c_hi = strip[1] + size[1] / 2 - my_size[1] / 2, strip[2] + size[1] / 2 - my_size[1] / 2
             room = reach + max(0, int(math.ceil(strip[0] - 1e-9)) - 2) + late # how far you can be when the opponent hits to get there on time
             lo, hi = max(lo, c_lo - room), min(hi, c_hi + room)
-    return int(math.ceil(lo)), int(math.floor(hi))
+    return (int(math.ceil(lo)), int(math.floor(hi))), n
 
 ############################## DECISION MAKING ##############################
 
@@ -232,6 +250,7 @@ def move_toward(paddle_top, target):
     return None
 
 # choose a move! 
+# this function keeps getting larger and larger :skull:
 def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     # very important values to know
     side = 'L' if paddle_frect.pos[0] < table_size[0] / 2 else 'R'
@@ -241,11 +260,15 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
     centre = table_size[1] / 2 - paddle_frect.size[1] / 2
     memory = memories.setdefault(side, Memory(centre))
     speed = memory.velocity(ball_frect.pos, serve)
+    memory.frame += 1
+    memory.work = 0
     # each shot gets a key and the biggest key wins
     # by default when serving go to mid
     if ball_frect.pos == serve:
         memory.target = centre
+        memory.flight = None 
     if speed is not None:
+        memory.new_flight(speed[0] > 0)
         if side == 'L':
             face, opp_face = paddle_frect.pos[0] + paddle_frect.size[0], other_paddle_frect.pos[0] - ball_frect.size[0]
         else:
@@ -285,23 +308,39 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                         edge = min(top - lo, hi - top) # how far this top is from the ends of what i can reach
                         candidates.append((gap, top, moves, pos, out, edge))
             candidates.sort(reverse = True)
+            limit = WORK_LIMIT * (URGENT_MULT if options and options[0][0] <= URGENT_FRAMES else 1)
             for gap, top, moves, pos, out, edge in candidates:
                 if best is not None and best[0][0] == 2 and min(gap, 25) + 5 <= best[0][1]:
                     break # no later win can beat tihs one even with the edge bonus
                 if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5 and gap + 1 <= best[0][2]:
                     break # no later shot can be a win or beat this safe shot
-                span = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
-                if span is None:
+                # do the cheap win test first
+                if gap > 0.5 and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
                     key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                 else:
-                    slack = (span[1] - span[0]) / 2
-                    key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
+                    k = (top, memory.frame + moves) # the same shot keeps this key from frame to frame
+                    if k not in memory.cache:
+                        if memory.work >= limit:
+                            continue # out of work on this call D:
+                        memory.cache[k], n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
+                        memory.work += n
+                    span = memory.cache[k]
+                    if span is None:
+                        key = (2, min(gap, 25) + 0.5 * min(edge, 10))
+                    else:
+                        slack = (span[1] - span[0]) / 2
+                        key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
                     best = (key, top)
             if best is not None:
                 memory.target = best[1]
         else:
-            span = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
+            last = memory.cache.get("wait")
+            if last is None or memory.work + last[1] <= WORK_LIMIT: # redo it only if last time's work still fits
+                last = cover(ball_frect.pos, speed, other_paddle_frect.pos[1], -1 * lag, paddle_frect.pos[1], 0, opp, me, ball_frect.size, table_size)
+                memory.work += last[1]
+                memory.cache["wait"] = last
+            span = last[0]
             if span is not None:
                 keep = min((span[1] - span[0]) / 2, 20) # slack to keep while drifting to the middle
                 if keep >= 0:
