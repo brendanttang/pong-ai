@@ -1,6 +1,5 @@
 # https://github.com/brendanttang/pong-ai :D
 # -> (note: private until a certain application im waiting on comes out)
-# -> there is SO much more time that went into this through testing rather than just coding
 
 ############################## GROUNDWORK ##############################
 
@@ -19,6 +18,9 @@ class Memory:
         self.prev_disp = None
         self.target = centre
         self.served = False
+        # tracking
+        self.claim = None
+        self.claim_gap = None
         # these are less obvious so here are some useful comments
         self.cache = {} # slow results this flight
         self.flight = None # direction of the ball the cache (see below) belongs to
@@ -30,15 +32,29 @@ class Memory:
     def velocity(self, pos, serve_pos):
         if self.prev_pos is None or pos == serve_pos:
             self.prev_pos, self.prev_disp, self.served = pos, None, pos == serve_pos
+            if pos == serve_pos:
+                sub_fix.clear()
             return None
         speed = (pos[0] - self.prev_pos[0], pos[1] - self.prev_pos[1])
         past, served = self.prev_disp, self.served
+        if past is not None and past[0] != 0 and 0 <= speed[0] / past[0] < 1 - 1e-6:
+            self.learn_steps(speed, past) # a wall bounce this frame
         self.prev_pos, self.prev_disp, self.served = pos, speed, False
         # basically if the past displacement is not equal to the current velocity then the ball hit something and its current velocity is untrustworthy
         # HOWVER we know the velocity is trustworthy immediately after a serve 
         if served or (past is not None and abs(speed[0] - past[0]) < 1e-6 and abs(speed[1] - past[1]) < 1e-6):
             return speed
         return None
+
+    # after a wall bounce, learn how many sub-steps the engine used: the ball loses 1/n of a frame of travel
+    def learn_steps(self, speed, past):
+        s = math.sqrt(past[0] ** 2 + past[1] ** 2)
+        k = int(round(s))
+        if k < 2 or abs(s - k) > 1e-6:
+            return
+        n = int(round(1 / (1 - speed[0] / past[0])))
+        if n in (k, k - 1):
+            sub_fix[round(s, 6)] = n
 
     # start a new cache (saved ans) when the ball turns around
     def new_flight(self, direction):
@@ -47,6 +63,14 @@ class Memory:
 
 # memories
 memories = {}
+
+# sub-steps the engine was seen using for a whole-number speed (it can round down)
+sub_fix = {}
+
+# return the number of sub-steps the engine uses per frame at this speed
+def steps(speed):
+    s = math.sqrt(speed[0] ** 2 + speed[1] ** 2)
+    return sub_fix.get(round(s, 6), max(1, int(s)))
 
 # return ball's location (top edge), given ANY location 
 # also returns -1 if the walls have flipped the vertical speed
@@ -61,7 +85,7 @@ def fold(y, size, table_size):
 # return position and speed of the ball after t frames
 def position_at(pos, speed, t, size, table_size):
     y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
-    t -= bounces / max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
+    t -= bounces / steps(speed)
     y, sign, bounces = fold(pos[1] + speed[1] * t, size, table_size)
     return (pos[0] + speed[0] * t, y), (speed[0], speed[1] * sign)
 
@@ -74,8 +98,7 @@ def predict(pos, speed, x, size, table_size):
     frames = (x - pos[0]) / speed[0]
     y, sign, bounces = fold(pos[1] + speed[1] * frames, size, table_size)
     # fixes time estimate when colliding with walls
-    n = max(1, int(math.sqrt(speed[0] ** 2 + speed[1] ** 2)))
-    return frames + bounces / n, (x, y), (speed[0], speed[1] * sign)
+    return frames + bounces / steps(speed), (x, y), (speed[0], speed[1] * sign)
 
 # return time, pos, speed when the ball's left edge reaches x, but this time using the engine's exact method. this may seem better, BUT...
 # this is SLOWER than predict => only used at high speed where my formula was wrong
@@ -103,6 +126,12 @@ def step_to(pos, speed, x, size, table_size):
             if (x - px) * vx <= 0:
                 return frame + (j + 1) * mf, (px, py), (vx, vy)
     return None
+
+# return the paddle moves made before the engine registers a hit at time t
+# it checks at the start of each sub-step, so a ball arriving in a frame's last sub-step is hit one frame later
+def moves_at(t, speed):
+    n = steps(speed)
+    return int(math.ceil(t * n - 1e-9)) // n + 1
 
 # return the lowest and highest (DISCRETE) paddle top reachable in moves moves 
 def paddle_range(paddle_top, moves, paddle_size, table_size):
@@ -161,7 +190,7 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
     if arrival is None:
         arrival = (0.0, ball_pos, speed)
     frames, pos, s = arrival
-    first = max(1, int(math.ceil(frames - 1e-9))) + extra # moves until "first chance" frame
+    first = max(1, moves_at(frames, s)) + extra # moves until "first chance" frame
     out = []
     seen = None
     hits = hit_range(paddle_top, first, pos[1], paddle_size, size, table_size, margin)
@@ -331,9 +360,10 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                         slack = (span[1] - span[0]) / 2
                         key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
-                    best = (key, top)
+                    best = (key, top, gap)
             if best is not None:
                 memory.target = best[1]
+            memory.claim, memory.claim_gap = (None, None) if best is None else (best[0], best[2])
         else:
             last = memory.cache.get("wait")
             if last is None or memory.work + last[1] <= WORK_LIMIT: # redo it only if last time's work still fits
