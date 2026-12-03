@@ -344,17 +344,14 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                     if there is not None:
                         gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
                         edge = min(top - lo, hi - top) # how far this top is from the ends of what i can reach
-                        candidates.append((gap, top, moves, pos, out, edge))
+                        sigma, bounces = spread(pos, out, there[0], memory.dust(), ball_frect.size, table_size)
+                        candidates.append((gap, top, moves, pos, out, edge, sigma, bounces))
             candidates.sort(reverse = True)
             limit = WORK_LIMIT * (URGENT_MULT if options and options[0][0] <= URGENT_FRAMES else 1)
-            for gap, top, moves, pos, out, edge in candidates:
-                if best is not None and best[0][0] == 2 and min(gap, 25) + 5 <= best[0][1]:
-                    break # no later win can beat tihs one even with the edge bonus
-                if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5 and gap + 1 <= best[0][2]:
-                    break # no later shot can be a win or beat this safe shot
-                # do the cheap win test first
-                if gap > 0.5 and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
-                    key = (2, min(gap, 25) + 0.5 * min(edge, 10))
+            for gap, top, moves, pos, out, edge, sigma, bounces in candidates:
+                m = 0.5 + DUST_Z * sigma # win margin, moved by the dust spread
+                if gap > m and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, m):
+                    key = (2, -bounces, min(gap, 25) + 0.5 * min(edge, 10)) # fewest bounces first (more bounces = more spread by dust)
                 else:
                     k = (top, memory.frame + moves) # the same shot keeps this key from frame to frame
                     if k not in memory.cache:
@@ -363,8 +360,8 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                         memory.cache[k], n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
                         memory.work += n
                     span = memory.cache[k]
-                    if span is None:
-                        key = (2, min(gap, 25) + 0.5 * min(edge, 10))
+                    if span is None: 
+                        key = (2, -bounces, min(gap, 25) + 0.5 * min(edge, 10)) if gap > m else (1, 15, gap + 0.1 * min(edge, 10))
                     else:
                         slack = (span[1] - span[0]) / 2
                         key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
