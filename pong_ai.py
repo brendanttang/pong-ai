@@ -159,19 +159,36 @@ def hit_range(paddle_top, moves, ball_y, paddle_size, size, table_size, margin =
     return lo, hi
 
 # return a list [(top, (vx, vy)), ...] for every top in range (lo, hi)
-def shots(ball_y, speed, lo, hi, facing, paddle_size, size, side = None):
+def shots(pos, speed, lo, hi, facing, face, paddle_size, size, side = None):
     out = []
     for top in range(lo, hi + 1):
-        d = ball_y + size[1] / 2 - (top + paddle_size[1] / 2) if side is None else side * 35
+        d = contact_y(pos, speed, top, face, paddle_size, size) + size[1] / 2 - (top + paddle_size[1] / 2) if side is None else side * 35
         out.append((top, bounce(speed, d, facing)))
     return out
+
+# return the ball's top where the engine measures the hit 
+# note: this only matters when the ball is already past the face
+def contact_y(pos, speed, top, face, paddle_size, size):
+    n = steps(speed)
+    sx, sy = 0.1 * speed[0] / n, 0.1 * speed[1] / n # one back-off step
+    if (pos[0] - face) * speed[0] <= 0:
+        return pos[1] # not past the face: no back-off
+    c = int(math.ceil((pos[0] - face) / sx - 1e-9)) # steps until clear of the face
+    gap = pos[1] + size[1] / 2 - (top + paddle_size[1] / 2)
+    reach = (paddle_size[1] + size[1]) / 2
+    if gap >= 0 and sy < 0:
+        c = min(c, int(math.ceil((reach - gap) / -sy - 1e-9))) # clear of the paddle's bottom first
+    elif gap < 0 and sy > 0:
+        c = min(c, int(math.ceil((reach + gap) / sy - 1e-9))) # clear of the paddle's top first
+    return pos[1] - c * sy
 
 # return ball's speed (vx, vy) after hit by a paddle with offset d
 def bounce(speed, d, facing, same_paddle = False):
     direction = 1 if facing == 1 else -1 # sign of x direction ball will bounce to
-    dtheta = math.pi / 140 * max(-35, min(35, d)) # angle change after rebound
-    vx = direction * (abs(speed[0]) * math.cos(dtheta) - speed[1] * math.sin(dtheta))
-    vy = abs(speed[0]) * math.sin(dtheta) + speed[1] * math.cos(dtheta)
+    theta = -1 * direction * math.pi / 280 * max(-35, min(35, d)) # paddle's angle at offset d
+    c, s = math.cos(theta), math.sin(theta)
+    vx, vy = c * speed[0] - s * speed[1], s * speed[0] + c * speed[1]
+    vx, vy = c * -vx + s * vy, c * vy + s * vx # flip, then turn back
     if direction * vx < 1:
         vy = math.copysign(math.sqrt(vx ** 2 + vy ** 2 - 1), vy)
         vx = direction
@@ -180,7 +197,7 @@ def bounce(speed, d, facing, same_paddle = False):
 
 # return all ways the paddle can hit the ball while it is in the "hit strip"
 # extra is the number of moves the paddle gets before the ball starts from ball_pos
-def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size, extra = 0, margin = -0.5, exact = False):
+def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table_size, extra = 0, margin = -0.5, exact = False, parked = False):
     find = step_to if exact else predict # exact stepping only when asked
     arrival = find(ball_pos, speed, face, size, table_size)
     end = find(ball_pos, speed, back, size, table_size)
@@ -200,7 +217,7 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
     # all non first-hit frames
     for moves in range(first + 1, int(math.floor(end[0])) + 2 + extra):
         p, sp = position_at(ball_pos, speed, moves - 1 - extra, size, table_size)
-        hits = hit_range(paddle_top, moves, p[1], paddle_size, size, table_size, margin)
+        hits = hit_range(paddle_top, first if parked else moves, p[1], paddle_size, size, table_size, margin)
         if hits is None:
             continue
         if seen is None:
@@ -258,7 +275,7 @@ def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table
     n = 0
     for moves, olo, ohi, opos, ospeed, end in options:
         late = moves - options[0][0]
-        for top, reply in shots(opos[1], ospeed, olo, ohi, opp_facing, opp_size, size, end):
+        for top, reply in shots(opos, ospeed, olo, ohi, opp_facing, opp_face, opp_size, size, end):
             strip = my_strip(opos, reply, my_face, my_back, size, table_size) # where reply crosses my line
             n += 1
             if strip is None:
@@ -309,7 +326,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
         memory.target = centre # go to mid by default (when losing)
         if (speed[0] < 0) == (side == 'L'):
             exact = speed[0] ** 2 + speed[1] ** 2 > 400 # above 20 px per frame, use the engine code instead 
-            options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size, 0, -0.5, exact)
+            options = strip_hits(paddle_frect.pos[1], ball_frect.pos, speed, face, back, paddle_frect.size, ball_frect.size, table_size, 0, -0.5, exact, True)
             if options:
                 moves, lo, hi, pos, s, end = options[0]
                 c = pos[1] + ball_frect.size[1] / 2 - paddle_frect.size[1] / 2
@@ -330,7 +347,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
             # if no spot covers every reply (lo > hi in cover) it'll end up between the two limits
             #   -> obviously pointless against other attacking bots but this works well enough against incompetent ones
             for moves, lo, hi, pos, s, end in options:
-                for top, out in shots(pos[1], s, lo, hi, facing, paddle_frect.size, ball_frect.size, end):
+                for top, out in shots(pos, s, lo, hi, facing, face, paddle_frect.size, ball_frect.size, end):
                     there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
                     if there is not None:
                         gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
