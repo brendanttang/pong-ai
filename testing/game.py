@@ -286,7 +286,9 @@ class Logger:
             pred = self.phys.bounce(v_in, d, facing, same) 
             memory = getattr(self.modules[0 if side == "L" else 1], "memories", {}).get(side)
             claim = getattr(memory, "claim", None) # (2, ...) win, (1, ...) safe, (0, ...) least bad
-            self.row("hits", {"point": self.point, "frame": self.frame, "side": side, "top": top, "d": d, "same": int(same), "x": pos[0], "y": pos[1], "vx_in": v_in[0], "vy_in": v_in[1], "vx": v_out[0], "vy": v_out[1], "vx_pred": pred[0], "vy_pred": pred[1], "err": math.hypot(pred[0] - v_out[0], pred[1] - v_out[1]), "claim": "" if claim is None else claim[0], "key": "" if claim is None else " ".join("%g" % k for k in claim), "gap": getattr(memory, "claim_gap", "")})
+            other = getattr(self.modules[1 if side == "L" else 0], "memories", {}).get("R" if side == "L" else "L") # the side about to receive this hit
+            show = lambda w: "" if w is None else "%d %s %g %g" % (w[0], "none" if w[1] is None else "%g %g" % (w[1][0], w[1][1]), w[2], w[3])
+            self.row("hits", {"point": self.point, "frame": self.frame, "side": side, "top": top, "d": d, "same": int(same), "x": pos[0], "y": pos[1], "vx_in": v_in[0], "vy_in": v_in[1], "vx": v_out[0], "vy": v_out[1], "vx_pred": pred[0], "vy_pred": pred[1], "err": math.hypot(pred[0] - v_out[0], pred[1] - v_out[1]), "claim": "" if claim is None else claim[0], "key": "" if claim is None else " ".join("%g" % k for k in claim), "gap": getattr(memory, "claim_gap", ""), "plan": " ".join("%g" % k for k in getattr(memory, "plan", None) or ()), "o_top": paddles[1 if side == "L" else 0].frect.pos[1], "o_wait_first": show(getattr(other, "wait_first", None)), "o_wait_last": show(getattr(other, "wait_last", None))})
         hit = bool(ball.hits)
         ball.hits = []
         fl = self.flight

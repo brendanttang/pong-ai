@@ -22,6 +22,9 @@ class Memory:
         # tracking
         self.claim = None
         self.claim_gap = None
+        self.plan = None # (planned top, planned frame, first strip frame) of the chosen shot
+        self.wait_first = None # (frame, span, target, my top) the first time this flight's waiting range was found
+        self.wait_last = None # same, latest
         # these are less obvious so here are some useful comments
         self.cache = {} # slow results this flight
         self.flight = None # direction of the ball the cache (see below) belongs to
@@ -61,6 +64,7 @@ class Memory:
     def new_flight(self, direction):
         if direction != self.flight:
             self.flight, self.cache = direction, {}
+            self.wait_first = None
 
 # memories
 memories = {}
@@ -435,10 +439,11 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                         slack = (span[1] - span[0]) / 2
                         key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
-                    best = (key, top, gap)
+                    best = (key, top, gap, moves)
             if best is not None:
                 memory.target = best[1]
             memory.claim, memory.claim_gap = (None, None) if best is None else (best[0], best[2])
+            memory.plan = None if best is None else (best[1], best[3], options[0][0])
         else:
             last = memory.cache.get("wait")
             if last is None or memory.work + last[1] <= WORK_LIMIT: # redo it only if last time's work still fits
@@ -452,4 +457,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                     memory.target = round(min(max(centre, span[0] + keep), span[1] - keep))
                 else:
                     memory.target = min(max(round((span[0] + span[1]) / 2), 0), table_size[1] - paddle_frect.size[1])
+            memory.wait_last = (memory.frame, span, memory.target, paddle_frect.pos[1])
+            if memory.wait_first is None:
+                memory.wait_first = memory.wait_last
     return move_toward(paddle_frect.pos[1], memory.target)
