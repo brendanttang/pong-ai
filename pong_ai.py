@@ -18,9 +18,6 @@ class Memory:
         self.prev_disp = None
         self.target = centre
         self.served = False
-        # tracking
-        self.claim = None
-        self.claim_gap = None
         # these are less obvious so here are some useful comments
         self.cache = {} # slow results this flight
         self.flight = None # direction of the ball the cache (see below) belongs to
@@ -437,7 +434,6 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                     best = (key, top, gap)
             if best is not None:
                 memory.target = best[1]
-            memory.claim, memory.claim_gap = (None, None) if best is None else (best[0], best[2])
         else:
             last = memory.cache.get("wait")
             if last is None or memory.work + last[1] <= WORK_LIMIT: # redo it only if last time's work still fits
