@@ -243,6 +243,26 @@ def near_wall_hit(states, top, paddle_x, paddle_size, size, table_size):
             return y + size[1] / 2 - (top + paddle_size[1] / 2), (vx, vy)
     return None
 
+# return True if the opponent can touch the ball while it bounces off a wall in their strip
+# the strip check only looks at whole frames so it misses these
+def wall_reach(paddle_top, pos, speed, extra, opp, size, table_size):
+    face, back, facing, paddle_size = opp
+    arrival = predict(pos, speed, face, size, table_size)
+    end = predict(pos, speed, back, size, table_size)
+    if arrival is None or end is None:
+        return False
+    if arrival[2][1] * end[2][1] > 0 and min(arrival[1][1], table_size[1] - size[1] - arrival[1][1]) >= abs(speed[1]) + 1:
+        return False
+    first = max(1, moves_at(arrival[0], speed)) + extra
+    p, sp = position_at(pos, speed, first - extra - 1, size, table_size) if first - extra > 1 else (pos, speed)
+    x = face - paddle_size[0] if facing == 1 else face + size[0]
+    for f, bx, by, vx, vy, mf in near_wall_steps(p, sp, first, x, paddle_size, size, table_size):
+        lo, hi = paddle_range(paddle_top, f, paddle_size, table_size)
+        top = min(max(int(round(by + size[1] / 2 - paddle_size[1] / 2)), lo), hi)
+        if overlaps(bx, by, x, top, size, paddle_size):
+            return True
+    return False
+
 # return ball's speed (vx, vy) after hit by a paddle with offset d
 def bounce(speed, d, facing, same_paddle = False):
     direction = 1 if facing == 1 else -1 # sign of x direction ball will bounce to
@@ -442,7 +462,7 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                 if best is not None and best[0][0] == 1 and best[0][1] >= 15 and gap <= 0.5 and gap + 1 <= best[0][2]:
                     break # no later shot can be a win or beat this safe shot
                 # do the cheap win test first
-                if gap > 0.5 and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5):
+                if gap > 0.5 and not strip_hits(other_paddle_frect.pos[1], pos, out, opp_face, opp_back, other_paddle_frect.size, ball_frect.size, table_size, moves - lag, 0.5) and not wall_reach(other_paddle_frect.pos[1], pos, out, moves - lag, opp, ball_frect.size, table_size):
                     key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                 else:
                     k = (top, memory.frame + moves) # the same shot keeps this key from frame to frame
