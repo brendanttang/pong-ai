@@ -159,9 +159,13 @@ def hit_range(paddle_top, moves, ball_y, paddle_size, size, table_size, margin =
     return lo, hi
 
 # return a list [(top, (vx, vy)), ...] for every top in range (lo, hi)
-def shots(pos, speed, lo, hi, facing, face, paddle_size, size, side = None):
+def shots(pos, speed, lo, hi, facing, face, paddle_size, size, side = None, near = None):
     out = []
     for top in range(lo, hi + 1):
+        hit = None if near is None or side is not None else near_wall_hit(near[0], top, near[1], paddle_size, size, near[2])
+        if hit is not None:
+            out.append((top, bounce(hit[1], hit[0], facing)))
+            continue
         d = contact_y(pos, speed, top, face, paddle_size, size) + size[1] / 2 - (top + paddle_size[1] / 2) if side is None else side * 35
         out.append((top, bounce(speed, d, facing)))
     return out
@@ -181,6 +185,53 @@ def contact_y(pos, speed, top, face, paddle_size, size):
     elif gap < 0 and sy > 0:
         c = min(c, int(math.ceil((reach + gap) / sy - 1e-9))) # clear of the paddle's top first
     return pos[1] - c * sy
+
+# return True if the ball overlaps the paddle, exactly like the engine's fRect.intersect
+def overlaps(bx, by, px, py, size, paddle_size):
+    if (bx < px and px >= bx + size[0]) or (bx > px and bx >= px + paddle_size[0]):
+        return False
+    return not ((by < py and py >= by + size[1]) or (by > py and by >= py + paddle_size[1]))
+
+# return True if the ball's top y is touching a wall
+def in_wall(y, size, table_size):
+    return int(y) < 0 or int(y) + size[1] > table_size[1]
+
+# return the ball's sub-steps while it can touch my paddle (ENGINE COPY)
+# note: only used near a wall
+def near_wall_steps(pos, speed, frame, paddle_x, paddle_size, size, table_size):
+    x, y, vx, vy = pos[0], pos[1], speed[0], speed[1]
+    out = []
+    for f in range(frame, frame + 60):
+        n = steps((vx, vy))
+        mf = 1.0 / n
+        for j in range(n):
+            moved = False
+            if in_wall(y, size, table_size):
+                c = 0
+                while in_wall(y, size, table_size):
+                    x, y, c = x - .1 * vx * mf, y - .1 * vy * mf, c + 1
+                vy = -vy
+                while c > 0 or in_wall(y, size, table_size):
+                    x, y, c = x + .1 * vx * mf, y + .1 * vy * mf, c - 1
+                moved = True
+            centre = x + size[0] / 2
+            if (vx < 0 and centre < paddle_x + paddle_size[0] / 2) or (vx > 0 and centre > paddle_x + paddle_size[0] / 2):
+                return out # past the paddle's centre: it can't be hit any more
+            if x < paddle_x + paddle_size[0] and x + size[0] > paddle_x:
+                out.append((f, x, y, vx, vy, mf))
+            if not moved:
+                x, y = x + vx * mf, y + vy * mf
+    return out
+
+# return d and incoming speed of the engine's hit for a paddle parked at top
+# will return None if it never touches
+def near_wall_hit(states, top, paddle_x, paddle_size, size, table_size):
+    for f, x, y, vx, vy, mf in states:
+        if overlaps(x, y, paddle_x, top, size, paddle_size):
+            while overlaps(x, y, paddle_x, top, size, paddle_size) and not in_wall(y, size, table_size):
+                x, y = x - .1 * vx * mf, y - .1 * vy * mf # the engine's back-off, which stops at a wall
+            return y + size[1] / 2 - (top + paddle_size[1] / 2), (vx, vy)
+    return None
 
 # return ball's speed (vx, vy) after hit by a paddle with offset d
 def bounce(speed, d, facing, same_paddle = False):
@@ -346,8 +397,14 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
             # wait at middle of the covering range
             # if no spot covers every reply (lo > hi in cover) it'll end up between the two limits
             #   -> obviously pointless against other attacking bots but this works well enough against incompetent ones
+            near = None
+            if options and not exact:
+                y0 = options[0][3][1]
+                if min(y0, table_size[1] - ball_frect.size[1] - y0) < abs(speed[1]) + 1: # reaches me next to a wall
+                    p, sp = position_at(ball_frect.pos, speed, options[0][0] - 1, ball_frect.size, table_size) if options[0][0] > 1 else (ball_frect.pos, speed)
+                    near = (near_wall_steps(p, sp, options[0][0], paddle_frect.pos[0], paddle_frect.size, ball_frect.size, table_size), paddle_frect.pos[0], table_size)
             for moves, lo, hi, pos, s, end in options:
-                for top, out in shots(pos, s, lo, hi, facing, face, paddle_frect.size, ball_frect.size, end):
+                for top, out in shots(pos, s, lo, hi, facing, face, paddle_frect.size, ball_frect.size, end, near if end is None else None):
                     there = predict(pos, out, opp_face, ball_frect.size, table_size) # predict the result when it reaches opponent
                     if there is not None:
                         gap = reach_gap(other_paddle_frect.pos[1], int(math.ceil(moves + there[0] - 1e-9)) - lag, there[1][1], other_paddle_frect.size, ball_frect.size, table_size)
