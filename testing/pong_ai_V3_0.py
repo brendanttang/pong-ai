@@ -1,6 +1,4 @@
-# https://github.com/brendanttang/pong-ai :D
-# -> (note: private until a certain application im waiting on comes out)
-# -> there is SO much more time that went into this through testing rather than just coding
+# V3: prevent timeouts
 
 ############################## GROUNDWORK ##############################
 

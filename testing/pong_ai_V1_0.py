@@ -1,3 +1,5 @@
+# V1: make guaranteed win if possible
+
 ############################## GROUNDWORK ##############################
 
 import math

@@ -1,9 +1,5 @@
 # control experiment
-# -> uses DUST_Z = 0 
-
-# https://github.com/brendanttang/pong-ai :D
-# -> (note: private until a certain application im waiting on comes out)
-# -> there is SO much more time that went into this through testing rather than just coding
+# update: rejected
 
 ############################## GROUNDWORK ##############################
 

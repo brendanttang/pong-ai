@@ -1,5 +1,4 @@
-# https://github.com/brendanttang/pong-ai :D
-# -> (note: private until a certain application im waiting on comes out)
+# some more accuracy fixes
 
 ############################## GROUNDWORK ##############################
 

@@ -1,3 +1,5 @@
+# V2: make guaranteed safe shots
+
 ############################## GROUNDWORK ##############################
 
 import math
