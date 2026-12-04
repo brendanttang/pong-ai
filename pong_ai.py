@@ -155,6 +155,19 @@ def hit_range(paddle_top, moves, ball_y, paddle_size, size, table_size, margin =
         return None
     return lo, hi
 
+# return the range of discrete paddle tops that touch the ball at any sub-step of this frame
+# will return None if none do
+def touch_range(paddle_top, moves, pos, ball_pos, speed, frame, paddle_size, size, table_size):
+    n = steps(speed)
+    end = position_at(ball_pos, speed, frame - 1 + (n - 1) / n, size, table_size)[0][1]
+    lo, hi = paddle_range(paddle_top, moves, paddle_size, table_size)
+    reach = (paddle_size[1] + size[1]) / 2
+    c_lo, c_hi = min(pos[1], end) + size[1] / 2 - paddle_size[1] / 2, max(pos[1], end) + size[1] / 2 - paddle_size[1] / 2
+    lo, hi = max(lo, int(math.floor(c_lo - reach)) + 1), min(hi, int(math.ceil(c_hi + reach)) - 1)
+    if lo > hi:
+        return None
+    return lo, hi
+
 # return a list [(top, (vx, vy)), ...] for every top in range (lo, hi)
 def shots(pos, speed, lo, hi, facing, face, paddle_size, size, side = None, near = None):
     out = []
@@ -262,6 +275,8 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
     if hits is not None:
         out.append((first, hits[0], hits[1], pos, s, None)) # None = face hit
         seen = hits # already seen this hit, saves search time
+    if parked:
+        seen = touch_range(paddle_top, first, pos, ball_pos, speed, first, paddle_size, size, table_size) or seen
     # all non first-hit frames
     for moves in range(first + 1, int(math.floor(end[0])) + 2 + extra):
         p, sp = position_at(ball_pos, speed, moves - 1 - extra, size, table_size)
@@ -270,12 +285,19 @@ def strip_hits(paddle_top, ball_pos, speed, face, back, paddle_size, size, table
             continue
         if seen is None:
             out.append((moves, hits[0], hits[1], p, sp, None))
-            seen = hits
+            seen = touch_range(paddle_top, first, p, ball_pos, speed, moves, paddle_size, size, table_size) or hits if parked else hits
             continue
+        c = p[1] + size[1] / 2 - paddle_size[1] / 2
         if hits[0] < seen[0]:
             out.append((moves, hits[0], seen[0] - 1, p, sp, 1))
+        elif not parked and c - hits[0] >= 35:
+            out.append((moves, hits[0], hits[0], p, sp, 1))
         if hits[1] > seen[1]:
             out.append((moves, seen[1] + 1, hits[1], p, sp, -1))
+        elif not parked and hits[1] - c >= 35:
+            out.append((moves, hits[1], hits[1], p, sp, -1))
+        if parked:
+            hits = touch_range(paddle_top, first, p, ball_pos, speed, moves, paddle_size, size, table_size) or hits
         seen = (min(hits[0], seen[0]), max(hits[1], seen[1]))
     return out
 
@@ -320,10 +342,15 @@ def cover(pos, speed, opp_top, opp_extra, my_top, my_extra, opp, me, size, table
     moves, olo, ohi, opos, ospeed, end = options[0]
     lo, hi = paddle_range(my_top, my_extra + moves - opp_extra, my_size, table_size) # your range for when opponent hits
     reach = (my_size[1] + size[1]) / 2 - 0.5
+    near = None
+    if min(opos[1], table_size[1] - size[1] - opos[1]) < abs(speed[1]) + 1:
+        p, sp = position_at(pos, speed, moves - opp_extra - 1, size, table_size) if moves - opp_extra > 1 else (pos, speed)
+        x = opp_face - opp_size[0] if opp_facing == 1 else opp_face + size[0]
+        near = (near_wall_steps(p, sp, moves, x, opp_size, size, table_size), x, table_size)
     n = 0
     for moves, olo, ohi, opos, ospeed, end in options:
         late = moves - options[0][0]
-        for top, reply in shots(opos, ospeed, olo, ohi, opp_facing, opp_face, opp_size, size, end):
+        for top, reply in shots(opos, ospeed, olo, ohi, opp_facing, opp_face, opp_size, size, end, near if end is None else None):
             strip = my_strip(opos, reply, my_face, my_back, size, table_size) # where reply crosses my line
             n += 1
             if strip is None:
@@ -422,18 +449,21 @@ def pong_ai(paddle_frect, other_paddle_frect, ball_frect, table_size):
                     if k not in memory.cache:
                         if memory.work >= limit:
                             continue # out of work on this call D:
-                        memory.cache[k], n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
+                        span, n = cover(pos, out, other_paddle_frect.pos[1], moves - lag, top, 0, opp, me, ball_frect.size, table_size)
+                        memory.cache[k] = (span, other_paddle_frect.pos[1])
                         memory.work += n
-                    span = memory.cache[k]
+                    span = memory.cache[k][0]
                     if span is None:
                         key = (2, min(gap, 25) + 0.5 * min(edge, 10))
                     else:
                         slack = (span[1] - span[0]) / 2
                         key = (1, min(slack, 15), gap + 0.1 * min(edge, 10)) if slack >= 0 else (0, slack)
                 if best is None or key > best[0]:
-                    best = (key, top, gap)
+                    best = (key, top, gap, k if key[0] < 2 else None, pos, out, moves)
             if best is not None:
                 memory.target = best[1]
+                if best[3] is not None and memory.cache[best[3]][1] != other_paddle_frect.pos[1]:
+                    memory.cache[best[3]] = (cover(best[4], best[5], other_paddle_frect.pos[1], best[6] - lag, best[1], 0, opp, me, ball_frect.size, table_size)[0], other_paddle_frect.pos[1])
         else:
             last = memory.cache.get("wait")
             if last is None or memory.work + last[1] <= WORK_LIMIT: # redo it only if last time's work still fits
