@@ -232,4 +232,4 @@ testing/results.txt
 testing/experiment.py
 testing/logs/
 testing/lane*.txt
-testing/exp1-results
+testing/exp-results
