@@ -64,5 +64,5 @@ In a 100-point game against the following bots (dust 0, timeout on):
 | Opponent | Score |
 | --- | --- |
 | `chaser_ai` (starter bot) | 100–0 |
-| ESC180 Pong Contest champion, 2020 ([LindyZh/Pongbot](https://github.com/LindyZh/Pongbot)) | 100–7 |
-| ESC180 Pong Contest champion, 2022 ([AG2048/PongAI](https://github.com/AG2048/PongAI)) | 100–31 |
+| ESC180 Pong Contest champion, 2020 ([LindyZh/Pongbot](https://github.com/LindyZh/Pongbot)) | 100–6 |
+| ESC180 Pong Contest champion, 2022 ([AG2048/PongAI](https://github.com/AG2048/PongAI)) | 100–15 |
